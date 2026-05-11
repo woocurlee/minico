@@ -1,8 +1,9 @@
 import { Outlet, NavLink } from 'react-router-dom'
 import {
-  LayoutDashboard, Server, ScrollText, Rocket, BarChart2, Cpu,
+  LayoutDashboard, Server, ScrollText, Rocket, BarChart2, Cpu, RotateCw,
 } from 'lucide-react'
 import clsx from 'clsx'
+import { useState } from 'react'
 
 const nav = [
   { to: '/dashboard',   icon: LayoutDashboard, label: 'Dashboard' },
@@ -14,6 +15,20 @@ const nav = [
 ]
 
 export default function Layout() {
+  const [restarting, setRestarting] = useState(false)
+
+  const restart = async () => {
+    if (!confirm('minico를 재시작하시겠습니까?')) return
+    setRestarting(true)
+    try { await fetch('/api/system/restart', { method: 'POST' }) } catch (_) {}
+    const poll = setInterval(async () => {
+      try {
+        const res = await fetch('/api/system/stats')
+        if (res.ok) { clearInterval(poll); location.reload() }
+      } catch (_) {}
+    }, 1500)
+  }
+
   return (
     <div className="flex h-screen overflow-hidden">
       {/* Sidebar */}
@@ -41,8 +56,16 @@ export default function Layout() {
             </NavLink>
           ))}
         </nav>
-        <div className="p-4 border-t border-gray-800 text-xs text-gray-600">
-          Mac Mini · Spring Boot
+        <div className="p-4 border-t border-gray-800 flex items-center justify-between">
+          <span className="text-xs text-gray-600">Mac Mini · Spring Boot</span>
+          <button
+            onClick={restart}
+            disabled={restarting}
+            className="text-gray-500 hover:text-gray-300 disabled:opacity-40 transition-colors"
+            title="minico 재시작"
+          >
+            <RotateCw size={14} className={restarting ? 'animate-spin' : ''} />
+          </button>
         </div>
       </aside>
 

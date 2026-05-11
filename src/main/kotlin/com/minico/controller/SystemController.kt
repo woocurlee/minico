@@ -1,6 +1,7 @@
 package com.minico.controller
 
 import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
 import java.lang.management.ManagementFactory
@@ -73,5 +74,11 @@ class SystemController {
         } catch (e: Exception) {
             mapOf("ports" to emptyList<String>(), "error" to (e.message ?: "unknown"))
         }
+    }
+
+    @PostMapping("/restart")
+    fun restart(): Map<String, String> {
+        Thread { Thread.sleep(300); System.exit(0) }.also { it.isDaemon = false }.start()
+        return mapOf("status" to "restarting")
     }
 }
