@@ -1,0 +1,106 @@
+package com.minico.repository
+
+import com.minico.domain.ManagedService
+import com.minico.domain.ServiceStatus
+import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.jdbc.core.RowMapper
+import org.springframework.jdbc.support.GeneratedKeyHolder
+import org.springframework.stereotype.Repository
+import java.sql.Statement
+
+@Repository
+class ManagedServiceRepository(private val jdbc: JdbcTemplate) {
+
+    private val rowMapper = RowMapper { rs, _ ->
+        ManagedService(
+            id = rs.getLong("id"),
+            name = rs.getString("name"),
+            displayName = rs.getString("display_name"),
+            description = rs.getString("description"),
+            port = rs.getObject("port") as? Int,
+            workingDir = rs.getString("working_dir"),
+            startCommand = rs.getString("start_command"),
+            jarPath = rs.getString("jar_path"),
+            gitRepo = rs.getString("git_repo"),
+            branch = rs.getString("branch") ?: "main",
+            healthCheckUrl = rs.getString("health_check_url"),
+            envFile = rs.getString("env_file"),
+            status = ServiceStatus.valueOf(rs.getString("status") ?: "UNKNOWN"),
+            pid = (rs.getObject("pid") as? Number)?.toLong(),
+            enabled = rs.getInt("enabled") == 1,
+            whitelisted = rs.getInt("whitelisted") == 1,
+            createdAt = rs.getString("created_at"),
+            updatedAt = rs.getString("updated_at"),
+        )
+    }
+
+    fun findAll(): List<ManagedService> =
+        jdbc.query("SELECT * FROM managed_services ORDER BY display_name", rowMapper)
+
+    fun findById(id: Long): ManagedService? =
+        jdbc.query("SELECT * FROM managed_services WHERE id = ?", rowMapper, id).firstOrNull()
+
+    fun findByName(name: String): ManagedService? =
+        jdbc.query("SELECT * FROM managed_services WHERE name = ?", rowMapper, name).firstOrNull()
+
+    fun save(service: ManagedService): ManagedService {
+        val keyHolder = GeneratedKeyHolder()
+        jdbc.update({ conn ->
+            conn.prepareStatement(
+                """INSERT INTO managed_services
+                   (name, display_name, description, port, working_dir, start_command,
+                    jar_path, git_repo, branch, health_check_url, env_file, enabled, whitelisted)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                Statement.RETURN_GENERATED_KEYS
+            ).apply {
+                setString(1, service.name)
+                setString(2, service.displayName)
+                setString(3, service.description)
+                setObject(4, service.port)
+                setString(5, service.workingDir)
+                setString(6, service.startCommand)
+                setString(7, service.jarPath)
+                setString(8, service.gitRepo)
+                setString(9, service.branch)
+                setString(10, service.healthCheckUrl)
+                setString(11, service.envFile)
+                setInt(12, if (service.enabled) 1 else 0)
+                setInt(13, if (service.whitelisted) 1 else 0)
+            }
+        }, keyHolder)
+        return service.copy(id = keyHolder.key!!.toLong())
+    }
+
+    fun update(service: ManagedService) {
+        jdbc.update(
+            """UPDATE managed_services SET
+               display_name=?, description=?, port=?, working_dir=?, start_command=?,
+               jar_path=?, git_repo=?, branch=?, health_check_url=?, env_file=?,
+               enabled=?, whitelisted=?, updated_at=datetime('now')
+               WHERE id=?""",
+            service.displayName, service.description, service.port,
+            service.workingDir, service.startCommand, service.jarPath,
+            service.gitRepo, service.branch, service.healthCheckUrl, service.envFile,
+            if (service.enabled) 1 else 0, if (service.whitelisted) 1 else 0,
+            service.id
+        )
+    }
+
+    fun updateStatus(id: Long, status: ServiceStatus, pid: Long? = null) {
+        jdbc.update(
+            "UPDATE managed_services SET status=?, pid=?, updated_at=datetime('now') WHERE id=?",
+            status.name, pid, id
+        )
+    }
+
+    fun updateJarPath(id: Long, jarPath: String) {
+        jdbc.update(
+            "UPDATE managed_services SET jar_path=?, updated_at=datetime('now') WHERE id=?",
+            jarPath, id
+        )
+    }
+
+    fun delete(id: Long) {
+        jdbc.update("DELETE FROM managed_services WHERE id=?", id)
+    }
+}

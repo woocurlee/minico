@@ -1,0 +1,13 @@
+import { api } from './client'
+import type { ManagedService } from '../types'
+
+export const servicesApi = {
+  list: () => api.get<ManagedService[]>('/services'),
+  get:  (id: number) => api.get<ManagedService>(`/services/${id}`),
+  create: (body: Partial<ManagedService>) => api.post<ManagedService>('/services', body),
+  update: (id: number, body: Partial<ManagedService>) => api.put<ManagedService>(`/services/${id}`, body),
+  delete: (id: number) => api.delete<void>(`/services/${id}`),
+  start:  (id: number) => api.post<ManagedService>(`/services/${id}/start`),
+  stop:   (id: number) => api.post<ManagedService>(`/services/${id}/stop`),
+  health: (id: number) => api.get<{ serviceId: number; status: string }>(`/services/${id}/health`),
+}

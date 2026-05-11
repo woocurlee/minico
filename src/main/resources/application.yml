@@ -1,0 +1,40 @@
+spring:
+  datasource:
+    url: jdbc:sqlite:${minico.data-dir:./data}/minico.db
+    driver-class-name: org.sqlite.JDBC
+  sql:
+    init:
+      mode: always
+      schema-locations: classpath:schema.sql
+
+server:
+  port: 9090
+  servlet:
+    context-path: /
+
+minico:
+  data-dir: ./data
+  log-dir: ./logs
+  service-whitelist-enabled: true
+  health-check:
+    interval-seconds: 30
+  log-retention-days: 30
+  slack:
+    enabled: false
+    webhook-url: ""
+  nginx-logs: {}
+  # nginx log paths are environment-specific.
+  # Override in application-local.yml (gitignored):
+  #   minico:
+  #     nginx-logs:
+  #       my-service: /path/to/nginx/access.log
+
+logging:
+  level:
+    com.minico: INFO
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics

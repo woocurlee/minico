@@ -1,0 +1,129 @@
+import { useEffect, useState } from 'react'
+import { systemApi } from '../api/metrics'
+import type { SystemStats } from '../types'
+import { RefreshCw } from 'lucide-react'
+
+function fmtBytes(b: number) {
+  if (b > 1e9) return `${(b / 1e9).toFixed(2)} GB`
+  if (b > 1e6) return `${(b / 1e6).toFixed(1)} MB`
+  return `${(b / 1e3).toFixed(0)} KB`
+}
+
+function fmtUptime(ms: number) {
+  const s = Math.floor(ms / 1000)
+  const h = Math.floor(s / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  return `${h}h ${m}m`
+}
+
+function ProgressBar({ value, max, color = 'bg-sky-500' }: { value: number; max: number; color?: string }) {
+  const pct = Math.min(100, (value / max) * 100)
+  return (
+    <div className="h-2 bg-gray-800 rounded-full overflow-hidden">
+      <div className={`h-full ${color} rounded-full transition-all`} style={{ width: `${pct}%` }} />
+    </div>
+  )
+}
+
+export default function SystemPage() {
+  const [stats, setStats] = useState<SystemStats | null>(null)
+  const [ports, setPorts] = useState<string[]>([])
+  const [loading, setLoading] = useState(false)
+
+  const load = async () => {
+    setLoading(true)
+    try {
+      const [s, p] = await Promise.allSettled([systemApi.stats(), systemApi.ports()])
+      if (s.status === 'fulfilled') setStats(s.value)
+      if (p.status === 'fulfilled') setPorts(p.value.ports)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => { load() }, [])
+
+  if (!stats) return <div className="p-6 text-gray-500 text-sm">{loading ? 'Loading…' : 'Failed to load stats.'}</div>
+
+  return (
+    <div className="p-6 space-y-5">
+      <div className="flex items-center gap-3">
+        <h1 className="text-xl font-bold">System</h1>
+        <button onClick={load} disabled={loading} className="btn-ghost p-2" title="Refresh">
+          <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
+        </button>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {/* CPU */}
+        <div className="card space-y-3">
+          <h2 className="text-sm font-semibold text-gray-400">CPU</h2>
+          <div className="grid grid-cols-2 gap-2 text-sm">
+            <div><div className="label">OS</div><div className="mt-1">{stats.cpu.osName} {stats.cpu.osVersion}</div></div>
+            <div><div className="label">Arch</div><div className="mt-1">{stats.cpu.arch}</div></div>
+            <div><div className="label">Cores</div><div className="mt-1">{stats.cpu.availableProcessors}</div></div>
+            <div><div className="label">Load avg</div><div className="mt-1">{stats.cpu.systemLoadAverage.toFixed(2)}</div></div>
+          </div>
+        </div>
+
+        {/* JVM */}
+        <div className="card space-y-3">
+          <h2 className="text-sm font-semibold text-gray-400">JVM</h2>
+          <div className="grid grid-cols-2 gap-2 text-sm">
+            <div><div className="label">Java</div><div className="mt-1">{stats.jvm.version}</div></div>
+            <div><div className="label">Uptime</div><div className="mt-1">{fmtUptime(stats.jvm.uptime)}</div></div>
+            <div className="col-span-2">
+              <div className="label mb-1">Heap: {fmtBytes(stats.memory.heapUsedBytes)} / {fmtBytes(stats.memory.heapMaxBytes)}</div>
+              <ProgressBar value={stats.memory.heapUsedBytes} max={stats.memory.heapMaxBytes} color="bg-purple-500" />
+            </div>
+          </div>
+        </div>
+
+        {/* Memory */}
+        <div className="card space-y-3">
+          <h2 className="text-sm font-semibold text-gray-400">Memory</h2>
+          <div className="space-y-2 text-sm">
+            <div className="flex justify-between text-gray-400">
+              <span>Used</span>
+              <span>{fmtBytes(stats.memory.usedBytes)} / {fmtBytes(stats.memory.totalBytes)}</span>
+            </div>
+            <ProgressBar
+              value={stats.memory.usedBytes}
+              max={stats.memory.totalBytes}
+              color={stats.memory.usedBytes / stats.memory.totalBytes > 0.85 ? 'bg-red-500' : 'bg-sky-500'}
+            />
+            <div className="text-xs text-gray-600">JVM heap max: {fmtBytes(stats.memory.heapMaxBytes)}</div>
+          </div>
+        </div>
+
+        {/* Disk */}
+        <div className="card space-y-3">
+          <h2 className="text-sm font-semibold text-gray-400">Disk</h2>
+          {stats.disk.map((d, i) => (
+            <div key={i} className="space-y-1 text-sm">
+              <div className="flex justify-between text-gray-400">
+                <span className="font-mono text-xs">{d.path}</span>
+                <span>{fmtBytes(d.totalBytes - d.freeBytes)} / {fmtBytes(d.totalBytes)}</span>
+              </div>
+              <ProgressBar
+                value={d.totalBytes - d.freeBytes}
+                max={d.totalBytes}
+                color={(d.totalBytes - d.freeBytes) / d.totalBytes > 0.9 ? 'bg-red-500' : 'bg-emerald-500'}
+              />
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Ports */}
+      {ports.length > 0 && (
+        <div className="card">
+          <h2 className="text-sm font-semibold text-gray-400 mb-3">Active TCP ports (LISTEN)</h2>
+          <div className="font-mono text-xs text-gray-400 space-y-1 max-h-64 overflow-auto">
+            {ports.map((line, i) => <div key={i}>{line}</div>)}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}

@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <!-- Background -->
+  <rect width="32" height="32" rx="7" fill="#0f172a"/>
+  <!-- Monitor frame -->
+  <rect x="2" y="3" width="28" height="19" rx="3" fill="#334155"/>
+  <!-- Screen -->
+  <rect x="4" y="5" width="24" height="14" rx="1.5" fill="#0f172a"/>
+  <!-- Metrics heartbeat line -->
+  <polyline points="5,15 8,15 10,9 13,15 16,15 18,12 20,15 23,15 25,11 27,15"
+            fill="none" stroke="#22c55e" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+  <!-- Stand neck -->
+  <rect x="14" y="22" width="4" height="3" fill="#334155"/>
+  <!-- Stand base -->
+  <rect x="10" y="25" width="12" height="2" rx="1" fill="#334155"/>
+</svg>

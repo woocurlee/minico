@@ -1,0 +1,55 @@
+package com.minico.controller
+
+import com.minico.domain.ManagedService
+import com.minico.domain.ServiceStatus
+import com.minico.service.HealthCheckService
+import com.minico.service.ServiceManagementService
+import org.springframework.http.ResponseEntity
+import org.springframework.web.bind.annotation.*
+
+@RestController
+@RequestMapping("/api/services")
+class ServiceController(
+    private val svcService: ServiceManagementService,
+    private val healthCheckService: HealthCheckService,
+) {
+
+    @GetMapping
+    fun list() = svcService.listAll()
+
+    @GetMapping("/{id}")
+    fun get(@PathVariable id: Long) = svcService.getById(id)
+
+    @PostMapping
+    fun create(@RequestBody body: ManagedService) = svcService.create(body)
+
+    @PutMapping("/{id}")
+    fun update(@PathVariable id: Long, @RequestBody body: ManagedService) =
+        svcService.update(id, body)
+
+    @DeleteMapping("/{id}")
+    fun delete(@PathVariable id: Long): ResponseEntity<Void> {
+        svcService.delete(id)
+        return ResponseEntity.noContent().build()
+    }
+
+    @PostMapping("/{id}/start")
+    fun start(@PathVariable id: Long) = svcService.start(id)
+
+    @PostMapping("/{id}/stop")
+    fun stop(@PathVariable id: Long) = svcService.stop(id)
+
+    @GetMapping("/{id}/health")
+    fun health(@PathVariable id: Long): Map<String, Any> {
+        val status = healthCheckService.check(id)
+        return mapOf("serviceId" to id, "status" to status)
+    }
+
+    data class StatusResponse(val status: ServiceStatus, val alive: Boolean)
+
+    @GetMapping("/{id}/status")
+    fun status(@PathVariable id: Long): StatusResponse {
+        val svc = svcService.getById(id)
+        return StatusResponse(svc.status, svcService.isProcessAlive(id))
+    }
+}
