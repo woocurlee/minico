@@ -55,7 +55,7 @@ export default function MetricsPage() {
       {loading && <div className="text-gray-500 text-sm">Loading…</div>}
       {!loading && summary && <MetricsChart summary={summary} />}
       {!loading && summary && summary.totalRequests === 0 && (
-        <div className="text-gray-600 text-sm text-center py-12">
+        <div className="text-gray-500 dark:text-gray-600 text-sm text-center py-12">
           No metrics data for this period. Requests are collected as services are used.
         </div>
       )}

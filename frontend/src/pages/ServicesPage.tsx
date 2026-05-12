@@ -68,7 +68,7 @@ export default function ServicesPage() {
       <div className="card overflow-hidden p-0">
         <table className="w-full text-sm">
           <thead>
-            <tr className="border-b border-gray-800 text-gray-500">
+            <tr className="border-b border-gray-200 dark:border-gray-800 text-gray-500">
               {['이름', '포트', '상태', 'PID', 'Git', ''].map(h => (
                 <th key={h} className="px-4 py-3 text-left font-medium text-xs uppercase">{h}</th>
               ))}
@@ -76,12 +76,12 @@ export default function ServicesPage() {
           </thead>
           <tbody>
             {services.map(svc => (
-              <tr key={svc.id} className="border-b border-gray-800/50 hover:bg-gray-800/30">
+              <tr key={svc.id} className="border-b border-gray-100 dark:border-gray-800/50 hover:bg-gray-50 dark:hover:bg-gray-800/30">
                 <td className="px-4 py-3">
                   <div className="font-medium">{svc.displayName}</div>
                   <div className="text-xs text-gray-500">{svc.name}</div>
                 </td>
-                <td className="px-4 py-3 font-mono text-sky-400">{svc.port ?? '—'}</td>
+                <td className="px-4 py-3 font-mono text-sky-500 dark:text-sky-400">{svc.port ?? '—'}</td>
                 <td className="px-4 py-3"><ServiceBadge status={svc.status} /></td>
                 <td className="px-4 py-3 font-mono text-xs text-gray-500">{svc.pid ?? '—'}</td>
                 <td className="px-4 py-3 text-xs text-gray-500 truncate max-w-32">{svc.gitRepo ? '✓' : '—'}</td>
@@ -96,17 +96,17 @@ export default function ServicesPage() {
           </tbody>
         </table>
         {services.length === 0 && (
-          <div className="p-8 text-center text-gray-600 text-sm">등록된 서비스가 없습니다.</div>
+          <div className="p-8 text-center text-gray-400 dark:text-gray-600 text-sm">등록된 서비스가 없습니다.</div>
         )}
       </div>
 
       {/* Modal */}
       {editing && (
         <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4">
-          <div className="bg-gray-900 border border-gray-700 rounded-xl w-full max-w-lg max-h-[90vh] overflow-auto">
-            <div className="flex items-center justify-between p-5 border-b border-gray-800">
+          <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl w-full max-w-lg max-h-[90vh] overflow-auto">
+            <div className="flex items-center justify-between p-5 border-b border-gray-200 dark:border-gray-800">
               <h2 className="font-semibold">{isNew ? '서비스 추가' : '서비스 수정'}</h2>
-              <button onClick={close} className="text-gray-500 hover:text-gray-300"><X size={18} /></button>
+              <button onClick={close} className="text-gray-400 hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-300"><X size={18} /></button>
             </div>
             <div className="p-5 space-y-3">
               <div className="grid grid-cols-2 gap-3">
@@ -139,7 +139,7 @@ export default function ServicesPage() {
                 </label>
               </div>
             </div>
-            <div className="flex justify-end gap-2 p-5 border-t border-gray-800">
+            <div className="flex justify-end gap-2 p-5 border-t border-gray-200 dark:border-gray-800">
               <button onClick={close} className="btn-ghost text-sm">취소</button>
               <button onClick={save} disabled={saving} className="btn-primary flex items-center gap-2 text-sm">
                 <Save size={14} /> {saving ? '저장 중…' : '저장'}

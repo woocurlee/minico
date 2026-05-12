@@ -4,18 +4,25 @@
 
 @layer base {
   * { box-sizing: border-box; }
-  body { @apply bg-gray-950 text-gray-100 antialiased; }
+  body { @apply bg-gray-50 text-gray-900 antialiased; }
 }
 
+.dark body { @apply bg-gray-950 text-gray-100; }
+
 @layer components {
-  .card { @apply bg-gray-900 border border-gray-800 rounded-xl p-4; }
+  .card { @apply bg-white border border-gray-200 rounded-xl p-4; }
   .btn { @apply px-4 py-2 rounded-lg font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed; }
   .btn-primary { @apply btn bg-sky-600 hover:bg-sky-500 text-white; }
   .btn-danger  { @apply btn bg-red-700 hover:bg-red-600 text-white; }
-  .btn-ghost   { @apply btn bg-gray-800 hover:bg-gray-700 text-gray-200; }
-  .input { @apply bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-sky-500; }
-  .label { @apply text-xs text-gray-400 font-medium uppercase tracking-wide; }
+  .btn-ghost   { @apply btn bg-gray-100 hover:bg-gray-200 text-gray-700; }
+  .input { @apply bg-white border border-gray-300 rounded-lg px-3 py-2 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-sky-500; }
+  .label { @apply text-xs text-gray-500 font-medium uppercase tracking-wide; }
 }
+
+.dark .card       { @apply bg-gray-900 border-gray-800; }
+.dark .btn-ghost  { @apply bg-gray-800 hover:bg-gray-700 text-gray-200; }
+.dark .input      { @apply bg-gray-800 border-gray-700 text-gray-100; }
+.dark .label      { @apply text-gray-400; }
 
 /* Log viewer */
 .log-container {
@@ -23,8 +30,28 @@
   font-size: 12px;
   line-height: 1.6;
 }
-.log-ERROR { @apply text-red-400; }
-.log-WARN  { @apply text-yellow-400; }
-.log-INFO  { @apply text-gray-300; }
-.log-DEBUG { @apply text-gray-500; }
-.log-TRACE { @apply text-gray-600; }
+.log-ERROR { @apply text-red-500; }
+.log-WARN  { @apply text-yellow-600; }
+.log-INFO  { @apply text-gray-700; }
+.log-DEBUG { @apply text-gray-400; }
+.log-TRACE { @apply text-gray-400; }
+
+.dark .log-ERROR { @apply text-red-400; }
+.dark .log-WARN  { @apply text-yellow-400; }
+.dark .log-INFO  { @apply text-gray-300; }
+.dark .log-DEBUG { @apply text-gray-500; }
+.dark .log-TRACE { @apply text-gray-600; }
+
+/* Recharts theme vars */
+:root {
+  --tooltip-bg: #ffffff;
+  --tooltip-border: #e5e7eb;
+  --tooltip-text: #111827;
+  --chart-tick: #6b7280;
+}
+.dark {
+  --tooltip-bg: #111827;
+  --tooltip-border: #374151;
+  --tooltip-text: #f3f4f6;
+  --chart-tick: #6b7280;
+}

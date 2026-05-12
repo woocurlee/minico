@@ -19,7 +19,7 @@ function fmtUptime(ms: number) {
 function ProgressBar({ value, max, color = 'bg-sky-500' }: { value: number; max: number; color?: string }) {
   const pct = Math.min(100, (value / max) * 100)
   return (
-    <div className="h-2 bg-gray-800 rounded-full overflow-hidden">
+    <div className="h-2 bg-gray-200 dark:bg-gray-800 rounded-full overflow-hidden">
       <div className={`h-full ${color} rounded-full transition-all`} style={{ width: `${pct}%` }} />
     </div>
   )
@@ -57,7 +57,7 @@ export default function SystemPage() {
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {/* CPU */}
         <div className="card space-y-3">
-          <h2 className="text-sm font-semibold text-gray-400">CPU</h2>
+          <h2 className="text-sm font-semibold text-gray-500 dark:text-gray-400">CPU</h2>
           <div className="grid grid-cols-2 gap-2 text-sm">
             <div><div className="label">OS</div><div className="mt-1">{stats.cpu.osName} {stats.cpu.osVersion}</div></div>
             <div><div className="label">Arch</div><div className="mt-1">{stats.cpu.arch}</div></div>
@@ -68,7 +68,7 @@ export default function SystemPage() {
 
         {/* JVM */}
         <div className="card space-y-3">
-          <h2 className="text-sm font-semibold text-gray-400">JVM</h2>
+          <h2 className="text-sm font-semibold text-gray-500 dark:text-gray-400">JVM</h2>
           <div className="grid grid-cols-2 gap-2 text-sm">
             <div><div className="label">Java</div><div className="mt-1">{stats.jvm.version}</div></div>
             <div><div className="label">Uptime</div><div className="mt-1">{fmtUptime(stats.jvm.uptime)}</div></div>
@@ -81,9 +81,9 @@ export default function SystemPage() {
 
         {/* Memory */}
         <div className="card space-y-3">
-          <h2 className="text-sm font-semibold text-gray-400">Memory</h2>
+          <h2 className="text-sm font-semibold text-gray-500 dark:text-gray-400">Memory</h2>
           <div className="space-y-2 text-sm">
-            <div className="flex justify-between text-gray-400">
+            <div className="flex justify-between text-gray-500 dark:text-gray-400">
               <span>Used</span>
               <span>{fmtBytes(stats.memory.usedBytes)} / {fmtBytes(stats.memory.totalBytes)}</span>
             </div>
@@ -92,16 +92,16 @@ export default function SystemPage() {
               max={stats.memory.totalBytes}
               color={stats.memory.usedBytes / stats.memory.totalBytes > 0.85 ? 'bg-red-500' : 'bg-sky-500'}
             />
-            <div className="text-xs text-gray-600">JVM heap max: {fmtBytes(stats.memory.heapMaxBytes)}</div>
+            <div className="text-xs text-gray-400 dark:text-gray-600">JVM heap max: {fmtBytes(stats.memory.heapMaxBytes)}</div>
           </div>
         </div>
 
         {/* Disk */}
         <div className="card space-y-3">
-          <h2 className="text-sm font-semibold text-gray-400">Disk</h2>
+          <h2 className="text-sm font-semibold text-gray-500 dark:text-gray-400">Disk</h2>
           {stats.disk.map((d, i) => (
             <div key={i} className="space-y-1 text-sm">
-              <div className="flex justify-between text-gray-400">
+              <div className="flex justify-between text-gray-500 dark:text-gray-400">
                 <span className="font-mono text-xs">{d.path}</span>
                 <span>{fmtBytes(d.totalBytes - d.freeBytes)} / {fmtBytes(d.totalBytes)}</span>
               </div>
@@ -118,8 +118,8 @@ export default function SystemPage() {
       {/* Ports */}
       {ports.length > 0 && (
         <div className="card">
-          <h2 className="text-sm font-semibold text-gray-400 mb-3">Active TCP ports (LISTEN)</h2>
-          <div className="font-mono text-xs text-gray-400 space-y-1 max-h-64 overflow-auto">
+          <h2 className="text-sm font-semibold text-gray-500 dark:text-gray-400 mb-3">Active TCP ports (LISTEN)</h2>
+          <div className="font-mono text-xs text-gray-500 dark:text-gray-400 space-y-1 max-h-64 overflow-auto">
             {ports.map((line, i) => <div key={i}>{line}</div>)}
           </div>
         </div>

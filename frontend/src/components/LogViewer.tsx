@@ -103,7 +103,7 @@ export default function LogViewer({ serviceName, initialLevel, initialKeyword }:
       </div>
 
       {/* Log area */}
-      <div className="flex-1 overflow-auto bg-gray-950 rounded-lg border border-gray-800 p-3 log-container min-h-0">
+      <div className="flex-1 overflow-auto bg-white dark:bg-gray-950 rounded-lg border border-gray-200 dark:border-gray-800 p-3 log-container min-h-0">
         {logs.map((entry, i) => (
           <div key={i} className={clsx('whitespace-pre-wrap break-all', `log-${entry.level}`)}>
             {entry.line}
@@ -112,7 +112,7 @@ export default function LogViewer({ serviceName, initialLevel, initialKeyword }:
         <div ref={bottomRef} />
       </div>
 
-      <div className="text-xs text-gray-600">{logs.length} lines {tailing && '· live'}</div>
+      <div className="text-xs text-gray-400 dark:text-gray-600">{logs.length} lines {tailing && '· live'}</div>
     </div>
   )
 }

@@ -22,16 +22,16 @@ export default function ServiceCard({ service, onRefresh }: Props) {
       <div className="flex items-start justify-between">
         <div>
           <div className="flex items-center gap-2">
-            <span className="font-semibold text-gray-100">{service.displayName}</span>
+            <span className="font-semibold text-gray-900 dark:text-gray-100">{service.displayName}</span>
             <ServiceBadge status={service.status} />
           </div>
           <p className="text-xs text-gray-500 mt-0.5">{service.name}</p>
           {service.description && (
-            <p className="text-sm text-gray-400 mt-1">{service.description}</p>
+            <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">{service.description}</p>
           )}
         </div>
         {service.port && (
-          <span className="text-xs font-mono bg-gray-800 px-2 py-1 rounded text-sky-400">
+          <span className="text-xs font-mono bg-gray-100 dark:bg-gray-800 px-2 py-1 rounded text-sky-500 dark:text-sky-400">
             :{service.port}
           </span>
         )}
@@ -51,7 +51,7 @@ export default function ServiceCard({ service, onRefresh }: Props) {
         )}
       </div>
 
-      <div className="flex gap-2 pt-1 border-t border-gray-800">
+      <div className="flex gap-2 pt-1 border-t border-gray-200 dark:border-gray-800">
         <button
           onClick={() => act(() => servicesApi.start(service.id))}
           disabled={loading || service.status === 'RUNNING'}

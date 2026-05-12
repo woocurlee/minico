@@ -96,10 +96,10 @@ export default function DeploymentsPage() {
       {/* Stream output */}
       {streamLogs.length > 0 && (
         <div className="card">
-          <h2 className="text-sm font-medium text-gray-400 mb-2">Deployment output</h2>
-          <div className="bg-gray-950 rounded p-3 font-mono text-xs h-64 overflow-auto">
+          <h2 className="text-sm font-medium text-gray-500 dark:text-gray-400 mb-2">Deployment output</h2>
+          <div className="bg-gray-100 dark:bg-gray-950 rounded p-3 font-mono text-xs h-64 overflow-auto">
             {streamLogs.map((line, i) => (
-              <div key={i} className={line.startsWith('❌') ? 'text-red-400' : line.startsWith('▶') ? 'text-sky-400 font-semibold' : 'text-gray-300'}>
+              <div key={i} className={line.startsWith('❌') ? 'text-red-500 dark:text-red-400' : line.startsWith('▶') ? 'text-sky-500 dark:text-sky-400 font-semibold' : 'text-gray-700 dark:text-gray-300'}>
                 {line}
               </div>
             ))}
@@ -110,12 +110,12 @@ export default function DeploymentsPage() {
 
       {/* History */}
       <div className="card overflow-hidden p-0">
-        <div className="px-4 py-3 border-b border-gray-800">
-          <h2 className="text-sm font-medium text-gray-400">Deployment history</h2>
+        <div className="px-4 py-3 border-b border-gray-200 dark:border-gray-800">
+          <h2 className="text-sm font-medium text-gray-500 dark:text-gray-400">Deployment history</h2>
         </div>
         <table className="w-full text-sm">
           <thead>
-            <tr className="border-b border-gray-800 text-gray-500">
+            <tr className="border-b border-gray-200 dark:border-gray-800 text-gray-500">
               {['#', 'Status', 'Commit', 'Started', 'Finished', 'Triggered by', ''].map(h => (
                 <th key={h} className="px-4 py-2 text-left text-xs uppercase font-medium">{h}</th>
               ))}
@@ -123,10 +123,10 @@ export default function DeploymentsPage() {
           </thead>
           <tbody>
             {history.map(dep => (
-              <tr key={dep.id} className="border-b border-gray-800/50 hover:bg-gray-800/30">
+              <tr key={dep.id} className="border-b border-gray-100 dark:border-gray-800/50 hover:bg-gray-50 dark:hover:bg-gray-800/30">
                 <td className="px-4 py-2 font-mono text-gray-500">#{dep.id}</td>
                 <td className="px-4 py-2"><DeployBadge status={dep.status} /></td>
-                <td className="px-4 py-2 font-mono text-xs text-sky-400">{dep.commitHash ?? '—'}</td>
+                <td className="px-4 py-2 font-mono text-xs text-sky-500 dark:text-sky-400">{dep.commitHash ?? '—'}</td>
                 <td className="px-4 py-2 text-xs text-gray-500">{dep.startedAt?.slice(0, 19) ?? '—'}</td>
                 <td className="px-4 py-2 text-xs text-gray-500">{dep.finishedAt?.slice(0, 19) ?? '—'}</td>
                 <td className="px-4 py-2 text-xs text-gray-500">{dep.triggeredBy}</td>
@@ -141,7 +141,7 @@ export default function DeploymentsPage() {
                     </button>
                   )}
                   {dep.errorMessage && (
-                    <span className="text-xs text-red-400" title={dep.errorMessage}>⚠ error</span>
+                    <span className="text-xs text-red-500 dark:text-red-400" title={dep.errorMessage}>⚠ error</span>
                   )}
                 </td>
               </tr>
@@ -149,7 +149,7 @@ export default function DeploymentsPage() {
           </tbody>
         </table>
         {history.length === 0 && (
-          <div className="p-8 text-center text-gray-600 text-sm">No deployments yet.</div>
+          <div className="p-8 text-center text-gray-400 dark:text-gray-600 text-sm">No deployments yet.</div>
         )}
       </div>
     </div>
