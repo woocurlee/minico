@@ -21,9 +21,14 @@ class RequestMetricsService(private val metricsRepo: RequestMetricRepository) {
     private val pendingRecords = ConcurrentHashMap<String, MutableList<RequestRecord>>()
     private val fmt = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:00")
 
-    fun record(serviceName: String, statusCode: Int, latencyMs: Long) {
+    fun record(
+        serviceName: String,
+        statusCode: Int,
+        latencyMs: Long,
+        timestamp: LocalDateTime = LocalDateTime.now(),
+    ) {
         pendingRecords.getOrPut(serviceName) { mutableListOf() }
-            .add(RequestRecord(statusCode, latencyMs))
+            .add(RequestRecord(statusCode, latencyMs, timestamp))
     }
 
     @Scheduled(fixedDelay = 60_000)
@@ -35,17 +40,19 @@ class RequestMetricsService(private val metricsRepo: RequestMetricRepository) {
                 records.clear()
                 copy
             }
-            val bucketTime = fmt.format(LocalDateTime.now())
-            val metric = RequestMetric(
-                serviceName = serviceName,
-                bucketTime = bucketTime,
-                totalCount = snapshot.size.toLong(),
-                successCount = snapshot.count { it.statusCode in 200..299 }.toLong(),
-                clientErrorCount = snapshot.count { it.statusCode in 400..499 }.toLong(),
-                serverErrorCount = snapshot.count { it.statusCode in 500..599 }.toLong(),
-                totalLatencyMs = snapshot.sumOf { it.latencyMs },
-            )
-            metricsRepo.upsert(metric)
+            snapshot.groupBy { fmt.format(it.timestamp) }
+                .forEach { (bucketTime, bucketRecords) ->
+                    val metric = RequestMetric(
+                        serviceName = serviceName,
+                        bucketTime = bucketTime,
+                        totalCount = bucketRecords.size.toLong(),
+                        successCount = bucketRecords.count { it.statusCode in 200..299 }.toLong(),
+                        clientErrorCount = bucketRecords.count { it.statusCode in 400..499 }.toLong(),
+                        serverErrorCount = bucketRecords.count { it.statusCode in 500..599 }.toLong(),
+                        totalLatencyMs = bucketRecords.sumOf { it.latencyMs },
+                    )
+                    metricsRepo.upsert(metric)
+                }
         }
     }
 

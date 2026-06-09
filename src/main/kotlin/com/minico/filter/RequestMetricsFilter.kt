@@ -19,7 +19,8 @@ class RequestMetricsFilter(
         response: HttpServletResponse,
         filterChain: FilterChain,
     ) {
-        if (request.requestURI.startsWith("/api/metrics") ||
+        if (!request.requestURI.startsWith("/api/") ||
+            request.requestURI.startsWith("/api/metrics") ||
             request.requestURI.startsWith("/actuator")
         ) {
             filterChain.doFilter(request, response)

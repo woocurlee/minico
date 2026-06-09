@@ -5,6 +5,11 @@ import type { DeploymentHistory, ManagedService } from '../types'
 import { DeployBadge } from '../components/StatusBadge'
 import { Rocket, RotateCcw, RefreshCw } from 'lucide-react'
 
+function toKst(utcStr: string): string {
+  const d = new Date(utcStr.replace(' ', 'T') + 'Z')
+  return d.toLocaleString('sv', { timeZone: 'Asia/Seoul' }).slice(0, 19)
+}
+
 export default function DeploymentsPage() {
   const [services, setServices]     = useState<ManagedService[]>([])
   const [selectedId, setSelectedId] = useState<number | null>(null)
@@ -127,8 +132,8 @@ export default function DeploymentsPage() {
                 <td className="px-4 py-2 font-mono text-gray-500">#{dep.id}</td>
                 <td className="px-4 py-2"><DeployBadge status={dep.status} /></td>
                 <td className="px-4 py-2 font-mono text-xs text-sky-500 dark:text-sky-400">{dep.commitHash ?? '—'}</td>
-                <td className="px-4 py-2 text-xs text-gray-500">{dep.startedAt?.slice(0, 19) ?? '—'}</td>
-                <td className="px-4 py-2 text-xs text-gray-500">{dep.finishedAt?.slice(0, 19) ?? '—'}</td>
+                <td className="px-4 py-2 text-xs text-gray-500">{dep.startedAt ? toKst(dep.startedAt) : '—'}</td>
+                <td className="px-4 py-2 text-xs text-gray-500">{dep.finishedAt ? toKst(dep.finishedAt) : '—'}</td>
                 <td className="px-4 py-2 text-xs text-gray-500">{dep.triggeredBy}</td>
                 <td className="px-4 py-2">
                   {dep.status === 'SUCCESS' && dep.jarPath && (

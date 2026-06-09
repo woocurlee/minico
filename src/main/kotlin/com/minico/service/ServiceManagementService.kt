@@ -7,7 +7,7 @@ import com.minico.repository.ManagedServiceRepository
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import java.io.File
-import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 
 @Service
 class ServiceManagementService(
@@ -15,7 +15,6 @@ class ServiceManagementService(
     private val props: MinicoProperties,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
-    private val runningProcesses = ConcurrentHashMap<Long, Process>()
 
     fun listAll() = serviceRepo.findAll()
 
@@ -45,10 +44,14 @@ class ServiceManagementService(
 
         stopProcess(id)
 
-        val cmd = svc.startCommand.split(" ")
-        val pb = ProcessBuilder(cmd)
+        val logDir = File("${props.logDir}/${svc.name}").also { it.mkdirs() }
+        val logFile = File(logDir, "${svc.name}.log").absolutePath
+
+        // Fork via bash and immediately exit the shell so the service process is
+        // reparented to launchd — completely decoupled from minico's JVM lifecycle.
+        val shellCmd = "nohup ${svc.startCommand} >> \"$logFile\" 2>&1 & echo \$!"
+        val pb = ProcessBuilder("/bin/bash", "-c", shellCmd)
             .directory(File(svc.workingDir))
-            .redirectErrorStream(true)
 
         svc.envFile?.takeIf { it.isNotBlank() }?.let { envFile ->
             val env = pb.environment()
@@ -60,13 +63,19 @@ class ServiceManagementService(
                 }
         }
 
-        val logDir = File("${props.logDir}/${svc.name}")
-        logDir.mkdirs()
-        pb.redirectOutput(File(logDir, "${svc.name}.log"))
+        val shell = pb.start()
+        val pid = shell.inputStream.bufferedReader().readLine()?.trim()?.toLongOrNull()
+            ?: throw IllegalStateException("Failed to get PID for service '${svc.name}'")
+        shell.waitFor(3, TimeUnit.SECONDS)
 
-        val process = pb.start()
-        runningProcesses[id] = process
-        val pid = process.pid()
+        // Give the process a moment to fail fast (port conflict, missing JAR, etc.)
+        Thread.sleep(2000)
+        val alive = ProcessHandle.of(pid).map { it.isAlive }.orElse(false)
+        if (!alive) {
+            serviceRepo.updateStatus(id, ServiceStatus.ERROR, null)
+            throw IllegalStateException("Service '${svc.name}' (PID $pid) exited immediately after start — check logs")
+        }
+
         serviceRepo.updateStatus(id, ServiceStatus.RUNNING, pid)
         log.info("Started service '${svc.name}' with PID $pid")
 
@@ -80,31 +89,52 @@ class ServiceManagementService(
     }
 
     private fun stopProcess(id: Long) {
-        runningProcesses.remove(id)?.let { process ->
-            process.descendants().forEach { it.destroy() }
-            process.destroy()
-            if (!process.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)) {
-                process.destroyForcibly()
-            }
-        }
-        // Also kill by PID if we have one
-        serviceRepo.findById(id)?.pid?.let { pid ->
+        val svc = serviceRepo.findById(id) ?: return
+
+        // Kill by port first — works even when the stored PID is stale
+        svc.port?.let { port -> killByPort(port) }
+
+        // Also kill by stored PID as a fallback
+        svc.pid?.let { pid ->
             try {
-                ProcessHandle.of(pid).ifPresent { it.destroyForcibly() }
+                ProcessHandle.of(pid).ifPresent { handle ->
+                    handle.descendants().forEach { it.destroy() }
+                    handle.destroy()
+                    try {
+                        handle.onExit().get(5, TimeUnit.SECONDS)
+                    } catch (_: Exception) {
+                        handle.destroyForcibly()
+                    }
+                }
             } catch (_: Exception) {}
         }
     }
 
+    private fun killByPort(port: Int) {
+        try {
+            val result = ProcessBuilder("lsof", "-ti", "tcp:$port")
+                .start()
+            val pids = result.inputStream.bufferedReader().readLines()
+                .mapNotNull { it.trim().toLongOrNull() }
+            result.waitFor(3, TimeUnit.SECONDS)
+            pids.forEach { pid ->
+                ProcessHandle.of(pid).ifPresent { handle ->
+                    handle.descendants().forEach { it.destroy() }
+                    handle.destroy()
+                    try {
+                        handle.onExit().get(5, TimeUnit.SECONDS)
+                    } catch (_: Exception) {
+                        handle.destroyForcibly()
+                    }
+                }
+            }
+        } catch (_: Exception) {}
+    }
+
     fun isProcessAlive(id: Long): Boolean {
-        val process = runningProcesses[id]
-        if (process != null) return process.isAlive
         val svc = serviceRepo.findById(id) ?: return false
         return svc.pid?.let { pid ->
             ProcessHandle.of(pid).map { it.isAlive }.orElse(false)
         } ?: false
-    }
-
-    fun replaceProcess(id: Long, newProcess: Process) {
-        runningProcesses[id] = newProcess
     }
 }
