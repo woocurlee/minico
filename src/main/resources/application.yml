@@ -19,6 +19,10 @@ minico:
   health-check:
     interval-seconds: 30
   log-retention-days: 30
+  self-deployment:
+    working-dir: .
+    branch: main
+    jar-path: ""
   slack:
     enabled: false
     webhook-url: ""

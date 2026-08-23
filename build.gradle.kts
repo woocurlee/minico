@@ -39,3 +39,9 @@ tasks.withType<KotlinCompile> {
 tasks.withType<Test> {
     useJUnitPlatform()
 }
+
+tasks.bootJar {
+    project.findProperty("bootJarOutputDir")?.toString()?.let {
+        destinationDirectory.set(file(it))
+    }
+}

@@ -173,7 +173,7 @@ $time_iso8601|$server_name|$status|$request_time|$body_bytes_sent|$request_metho
 | `branch` | 배포 브랜치 (기본 main) |
 | `healthCheckUrl` | HTTP 헬스체크 URL (없으면 PID 기반 체크) |
 | `envFile` | `.env` 파일 경로 (KEY=VALUE 형식, 선택) |
-| `enabled` | false면 헬스체크 스킵 |
+| `enabled` | true면 minico 시작 시 서비스 자동 시작, false면 헬스체크 스킵 및 시작 차단 |
 | `whitelisted` | false면 배포 버튼 비활성화 |
 
 ### 2. nginx 로그 통합 (해당하는 경우)
@@ -272,6 +272,7 @@ POST /api/metrics/ingest?service={서비스명}&status={HTTP_STATUS}&latency={ms
 - JVM 버전 및 업타임
 - 현재 리스닝 중인 TCP 포트 목록 (`lsof` 기반)
 - minico 자체 재시작 버튼 (사이드바 + `/api/system/restart`)
+- minico 운영 재배포 (`/api/system/redeploy`): `git pull --ff-only` → `npm ci` → Vite 빌드 → staging 디렉터리에 `bootJar` 빌드 → JAR 검증·백업·원자적 교체 → LaunchAgent 재시작
 
 ---
 

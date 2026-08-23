@@ -5,6 +5,8 @@ import com.minico.domain.ManagedService
 import com.minico.domain.ServiceStatus
 import com.minico.repository.ManagedServiceRepository
 import org.slf4j.LoggerFactory
+import org.springframework.boot.context.event.ApplicationReadyEvent
+import org.springframework.context.event.EventListener
 import org.springframework.stereotype.Service
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -17,6 +19,25 @@ class ServiceManagementService(
     private val log = LoggerFactory.getLogger(javaClass)
 
     fun listAll() = serviceRepo.findAll()
+
+    @EventListener(ApplicationReadyEvent::class)
+    fun startEnabledServices() {
+        val enabledServices = serviceRepo.findAll().filter { it.enabled }
+
+        enabledServices.forEach { svc ->
+            if (isProcessAlive(svc.id)) {
+                log.info("Service '${svc.name}' is already running with PID ${svc.pid}; skipping auto-start")
+                return@forEach
+            }
+
+            try {
+                log.info("Auto-starting enabled service '${svc.name}'")
+                start(svc.id)
+            } catch (e: Exception) {
+                log.error("Failed to auto-start service '${svc.name}'", e)
+            }
+        }
+    }
 
     fun getById(id: Long) = serviceRepo.findById(id)
         ?: throw NoSuchElementException("Service $id not found")

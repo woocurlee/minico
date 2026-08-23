@@ -9,4 +9,6 @@ export const metricsApi = {
 export const systemApi = {
   stats: () => api.get<SystemStats>('/system/stats'),
   ports: () => api.get<{ ports: string[] }>('/system/ports'),
+  redeploy: () => api.post<{ deploymentId: string }>('/system/redeploy'),
+  redeployStreamUrl: (deploymentId: string) => `/api/system/redeploy/${deploymentId}/stream`,
 }

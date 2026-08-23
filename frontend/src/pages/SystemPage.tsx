@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { systemApi } from '../api/metrics'
 import type { SystemStats } from '../types'
-import { RefreshCw } from 'lucide-react'
+import { CloudUpload, RefreshCw } from 'lucide-react'
 
 function fmtBytes(b: number) {
   if (b > 1e9) return `${(b / 1e9).toFixed(2)} GB`
@@ -29,6 +29,9 @@ export default function SystemPage() {
   const [stats, setStats] = useState<SystemStats | null>(null)
   const [ports, setPorts] = useState<string[]>([])
   const [loading, setLoading] = useState(false)
+  const [redeploying, setRedeploying] = useState(false)
+  const [deploymentLogs, setDeploymentLogs] = useState<string[]>([])
+  const deploymentStream = useRef<EventSource | null>(null)
 
   const load = async () => {
     setLoading(true)
@@ -43,6 +46,57 @@ export default function SystemPage() {
 
   useEffect(() => { load() }, [])
 
+  useEffect(() => () => deploymentStream.current?.close(), [])
+
+  const waitForRestart = () => {
+    let sawShutdown = false
+    const poll = window.setInterval(async () => {
+      try {
+        await systemApi.stats()
+        if (sawShutdown) {
+          window.clearInterval(poll)
+          location.reload()
+        }
+      } catch (_) {
+        sawShutdown = true
+      }
+    }, 1000)
+  }
+
+  const redeploy = async () => {
+    if (!confirm('운영 소스를 pull하고 프론트엔드와 백엔드를 빌드한 뒤 minico를 재시작하시겠습니까?')) return
+
+    setRedeploying(true)
+    setDeploymentLogs([])
+    try {
+      const { deploymentId } = await systemApi.redeploy()
+      const stream = new EventSource(systemApi.redeployStreamUrl(deploymentId))
+      deploymentStream.current = stream
+      stream.addEventListener('step', event => {
+        setDeploymentLogs(previous => [...previous, `\n▶ ${((event as MessageEvent).data as string).toUpperCase()}`])
+      })
+      stream.addEventListener('log', event => {
+        setDeploymentLogs(previous => [...previous, (event as MessageEvent).data as string])
+      })
+      stream.addEventListener('info', event => {
+        setDeploymentLogs(previous => [...previous, `ℹ️  ${(event as MessageEvent).data as string}`])
+      })
+      stream.addEventListener('failed', event => {
+        setDeploymentLogs(previous => [...previous, `❌ ${(event as MessageEvent).data as string}`])
+        setRedeploying(false)
+        stream.close()
+      })
+      stream.addEventListener('restarting', event => {
+        setDeploymentLogs(previous => [...previous, `✅ ${(event as MessageEvent).data as string}`])
+        stream.close()
+        waitForRestart()
+      })
+    } catch (error) {
+      setDeploymentLogs([`❌ ${error instanceof Error ? error.message : 'Failed to start deployment'}`])
+      setRedeploying(false)
+    }
+  }
+
   if (!stats) return <div className="p-6 text-gray-500 text-sm">{loading ? 'Loading…' : 'Failed to load stats.'}</div>
 
   return (
@@ -52,7 +106,32 @@ export default function SystemPage() {
         <button onClick={load} disabled={loading} className="btn-ghost p-2" title="Refresh">
           <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
         </button>
+        <button
+          onClick={redeploy}
+          disabled={redeploying}
+          className="btn-primary flex items-center gap-2 text-sm"
+          title="git pull부터 프론트엔드·백엔드 빌드와 재시작까지 수행"
+        >
+          <CloudUpload size={14} className={redeploying ? 'animate-pulse' : ''} />
+          {redeploying ? 'Redeploying…' : '운영 재배포'}
+        </button>
       </div>
+
+      {deploymentLogs.length > 0 && (
+        <div className="card">
+          <h2 className="text-sm font-medium text-gray-500 dark:text-gray-400 mb-2">Minico deployment output</h2>
+          <div className="bg-gray-100 dark:bg-gray-950 rounded p-3 font-mono text-xs h-64 overflow-auto">
+            {deploymentLogs.map((line, index) => (
+              <div
+                key={index}
+                className={line.startsWith('❌') ? 'text-red-500 dark:text-red-400' : line.startsWith('▶') ? 'text-sky-500 dark:text-sky-400 font-semibold' : 'text-gray-700 dark:text-gray-300'}
+              >
+                {line}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {/* CPU */}

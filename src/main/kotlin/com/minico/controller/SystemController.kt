@@ -1,15 +1,21 @@
 package com.minico.controller
 
+import com.minico.service.SelfDeploymentService
+import org.springframework.http.MediaType
 import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter
 import java.lang.management.ManagementFactory
 import java.nio.file.FileSystems
 
 @RestController
 @RequestMapping("/api/system")
-class SystemController {
+class SystemController(
+    private val selfDeploymentService: SelfDeploymentService,
+) {
 
     @GetMapping("/stats")
     fun stats(): Map<String, Any> {
@@ -80,5 +86,16 @@ class SystemController {
     fun restart(): Map<String, String> {
         Thread { Thread.sleep(300); System.exit(0) }.also { it.isDaemon = false }.start()
         return mapOf("status" to "restarting")
+    }
+
+    @PostMapping("/redeploy")
+    fun redeploy(): Map<String, String> =
+        mapOf("deploymentId" to selfDeploymentService.prepare())
+
+    @GetMapping("/redeploy/{deploymentId}/stream", produces = [MediaType.TEXT_EVENT_STREAM_VALUE])
+    fun redeployStream(@PathVariable deploymentId: String): SseEmitter {
+        val emitter = SseEmitter(0L)
+        selfDeploymentService.stream(deploymentId, emitter)
+        return emitter
     }
 }
