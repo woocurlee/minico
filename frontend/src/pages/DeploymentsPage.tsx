@@ -17,7 +17,6 @@ export default function DeploymentsPage() {
   const [deploying, setDeploying]   = useState(false)
   const [streamLogs, setStreamLogs] = useState<string[]>([])
   const esRef      = useRef<EventSource | null>(null)
-  const bottomRef  = useRef<HTMLDivElement>(null)
   const logBoxRef  = useRef<HTMLDivElement>(null)
   const autoScroll = useRef(true)
 
@@ -33,8 +32,9 @@ export default function DeploymentsPage() {
   }, [selectedId])
 
   useEffect(() => {
-    if (autoScroll.current) {
-      bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
+    const logBox = logBoxRef.current
+    if (autoScroll.current && logBox) {
+      logBox.scrollTop = logBox.scrollHeight
     }
   }, [streamLogs])
 
@@ -121,7 +121,6 @@ export default function DeploymentsPage() {
                 {line}
               </div>
             ))}
-            <div ref={bottomRef} />
           </div>
         </div>
       )}
