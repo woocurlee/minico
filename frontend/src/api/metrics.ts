@@ -1,5 +1,5 @@
 import { api } from './client'
-import type { MetricsSummary, SystemStats } from '../types'
+import type { BuildInfo, MetricsSummary, SystemStats } from '../types'
 
 export const metricsApi = {
   summary: (serviceName: string, period: '1h' | '24h' | '7d' = '1h') =>
@@ -7,6 +7,7 @@ export const metricsApi = {
 }
 
 export const systemApi = {
+  version: () => api.get<BuildInfo>('/system/version'),
   stats: () => api.get<SystemStats>('/system/stats'),
   ports: () => api.get<{ ports: string[] }>('/system/ports'),
   redeploy: () => api.post<{ deploymentId: string }>('/system/redeploy'),

@@ -3,8 +3,10 @@ import {
   LayoutDashboard, Server, ScrollText, Rocket, BarChart2, Cpu, RotateCw, Sun, Moon,
 } from 'lucide-react'
 import clsx from 'clsx'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTheme } from '../context/ThemeContext'
+import { systemApi } from '../api/metrics'
+import type { BuildInfo } from '../types'
 
 const nav = [
   { to: '/dashboard',   icon: LayoutDashboard, label: 'Dashboard' },
@@ -17,7 +19,12 @@ const nav = [
 
 export default function Layout() {
   const [restarting, setRestarting] = useState(false)
+  const [buildInfo, setBuildInfo] = useState<BuildInfo | null>(null)
   const { theme, toggle } = useTheme()
+
+  useEffect(() => {
+    systemApi.version().then(setBuildInfo).catch(() => undefined)
+  }, [])
 
   const restart = async () => {
     if (!confirm('minico를 재시작하시겠습니까?')) return
@@ -58,24 +65,42 @@ export default function Layout() {
             </NavLink>
           ))}
         </nav>
-        <div className="p-4 border-t border-gray-200 dark:border-gray-800 flex items-center justify-between">
-          <span className="text-xs text-gray-400 dark:text-gray-600">Mac Mini · Spring Boot</span>
-          <div className="flex items-center gap-2">
-            <button
-              onClick={toggle}
-              className="text-gray-400 hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-300 transition-colors"
-              title={theme === 'dark' ? '라이트 모드' : '다크 모드'}
+        <div className="p-4 border-t border-gray-200 dark:border-gray-800 space-y-3">
+          {buildInfo && (
+            <div
+              className="flex items-center justify-between gap-2 font-mono text-[11px]"
+              title={`Branch: ${buildInfo.branch}\nBuild time: ${buildInfo.buildTime}\nExpected: ${buildInfo.expectedCommitSha}`}
             >
-              {theme === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
-            </button>
-            <button
-              onClick={restart}
-              disabled={restarting}
-              className="text-gray-400 hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-300 disabled:opacity-40 transition-colors"
-              title="minico 재시작"
-            >
-              <RotateCw size={14} className={restarting ? 'animate-spin' : ''} />
-            </button>
+              <span className="text-gray-400 dark:text-gray-500 truncate">
+                v{buildInfo.version} · {buildInfo.commitSha.slice(0, 7)}
+              </span>
+              <span className={clsx(
+                'h-2 w-2 rounded-full flex-shrink-0',
+                buildInfo.latest === true && 'bg-emerald-500',
+                buildInfo.latest === false && 'bg-red-500',
+                buildInfo.latest === null && 'bg-gray-400',
+              )} />
+            </div>
+          )}
+          <div className="flex items-center justify-between">
+            <span className="text-xs text-gray-400 dark:text-gray-600">Mac Mini · Spring Boot</span>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={toggle}
+                className="text-gray-400 hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-300 transition-colors"
+                title={theme === 'dark' ? '라이트 모드' : '다크 모드'}
+              >
+                {theme === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
+              </button>
+              <button
+                onClick={restart}
+                disabled={restarting}
+                className="text-gray-400 hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-300 disabled:opacity-40 transition-colors"
+                title="minico 재시작"
+              >
+                <RotateCw size={14} className={restarting ? 'animate-spin' : ''} />
+              </button>
+            </div>
           </div>
         </div>
       </aside>

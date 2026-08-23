@@ -89,6 +89,15 @@ export interface SystemStats {
   }
 }
 
+export interface BuildInfo {
+  version: string
+  commitSha: string
+  branch: string
+  buildTime: string
+  expectedCommitSha: string
+  latest: boolean | null
+}
+
 export interface LogEntry {
   line: string
   level: string
