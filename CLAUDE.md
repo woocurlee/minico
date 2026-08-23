@@ -167,6 +167,7 @@ $time_iso8601|$server_name|$status|$request_time|$body_bytes_sent|$request_metho
 | `port` | 서비스 리스닝 포트 (stop 시 lsof로 포트 킬에 사용) |
 | `workingDir` | 서비스 작업 디렉토리 절대 경로 |
 | `startCommand` | 실행 명령어 (`{jar_path}` 변수 사용 가능) |
+| `buildTool` | `GRADLE`(기본) 또는 `NPM` — 배포 시 빌드 파이프라인 분기 (아래 참고) |
 | `jarPath` | JAR 파일 경로 (Spring Boot 서비스의 경우) |
 | `gitRepo` | Git 저장소 URL (배포 시 git pull 대상) |
 | `branch` | 배포 브랜치 (기본 main) |
@@ -237,13 +238,14 @@ POST /api/metrics/ingest?service={서비스명}&status={HTTP_STATUS}&latency={ms
 
 전체 파이프라인은 SSE로 실시간 출력된다.
 
-| 동작 | 내용 |
-|---|---|
-| **Deploy** | git pull → gradlew build -x test → 서비스 재시작 |
-| **Rollout** | 빌드 없이 현재 JAR로 재시작 |
-| **Rollback** | `releases/{serviceName}/previous.jar`로 복원 후 재시작 |
+| 동작 | GRADLE | NPM |
+|---|---|---|
+| **Deploy** | git pull → gradlew build -x test → 재시작 | git pull → npm install → npm run build → 재시작 |
+| **Rollout** | 빌드 없이 현재 JAR로 재시작 | 빌드 없이 현재 코드로 재시작 |
+| **Rollback** | `releases/{serviceName}/previous.jar` 복원 후 재시작 | `releases/{serviceName}/previous_build`(`.next` 백업) 복원 후 재시작 |
 
-- 배포 전 이전 JAR를 `releases/` 에 자동 백업
+- `buildTool` 필드로 서비스별 파이프라인 분기 (`ManagedService.buildTool`, `DeploymentService`)
+- 배포 전 이전 산출물(JAR 또는 `.next` 빌드 디렉토리)을 `releases/` 에 자동 백업
 - 배포 이력 최근 20건 조회 (`/deployments/{serviceId}/history`)
 - 이력 테이블에서 이전 배포 건에 대해 롤백 버튼 노출
 

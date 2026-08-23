@@ -16,8 +16,10 @@ export default function DeploymentsPage() {
   const [history, setHistory]       = useState<DeploymentHistory[]>([])
   const [deploying, setDeploying]   = useState(false)
   const [streamLogs, setStreamLogs] = useState<string[]>([])
-  const esRef    = useRef<EventSource | null>(null)
-  const bottomRef = useRef<HTMLDivElement>(null)
+  const esRef      = useRef<EventSource | null>(null)
+  const bottomRef  = useRef<HTMLDivElement>(null)
+  const logBoxRef  = useRef<HTMLDivElement>(null)
+  const autoScroll = useRef(true)
 
   useEffect(() => {
     servicesApi.list().then(list => {
@@ -31,13 +33,16 @@ export default function DeploymentsPage() {
   }, [selectedId])
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
+    if (autoScroll.current) {
+      bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
+    }
   }, [streamLogs])
 
   const openStream = (url: string) => {
     esRef.current?.close()
     setStreamLogs([])
     setDeploying(true)
+    autoScroll.current = true
     const es = new EventSource(url)
     es.addEventListener('log',   e => setStreamLogs(p => [...p, (e as MessageEvent).data as string]))
     es.addEventListener('info',  e => setStreamLogs(p => [...p, `ℹ️  ${(e as MessageEvent).data as string}`]))
@@ -102,7 +107,15 @@ export default function DeploymentsPage() {
       {streamLogs.length > 0 && (
         <div className="card">
           <h2 className="text-sm font-medium text-gray-500 dark:text-gray-400 mb-2">Deployment output</h2>
-          <div className="bg-gray-100 dark:bg-gray-950 rounded p-3 font-mono text-xs h-64 overflow-auto">
+          <div
+            ref={logBoxRef}
+            onScroll={() => {
+              const el = logBoxRef.current
+              if (!el) return
+              autoScroll.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40
+            }}
+            className="bg-gray-100 dark:bg-gray-950 rounded p-3 font-mono text-xs h-64 overflow-auto"
+          >
             {streamLogs.map((line, i) => (
               <div key={i} className={line.startsWith('❌') ? 'text-red-500 dark:text-red-400' : line.startsWith('▶') ? 'text-sky-500 dark:text-sky-400 font-semibold' : 'text-gray-700 dark:text-gray-300'}>
                 {line}

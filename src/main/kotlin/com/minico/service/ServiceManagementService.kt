@@ -59,7 +59,7 @@ class ServiceManagementService(
                 .filter { it.contains("=") && !it.startsWith("#") }
                 .forEach { line ->
                     val (k, v) = line.split("=", limit = 2)
-                    env[k.trim()] = v.trim()
+                    env[k.trim()] = unquote(v.trim())
                 }
         }
 
@@ -129,6 +129,17 @@ class ServiceManagementService(
                 }
             }
         } catch (_: Exception) {}
+    }
+
+    private fun unquote(value: String): String {
+        if (value.length >= 2) {
+            val first = value.first()
+            val last = value.last()
+            if ((first == '"' && last == '"') || (first == '\'' && last == '\'')) {
+                return value.substring(1, value.length - 1)
+            }
+        }
+        return value
     }
 
     fun isProcessAlive(id: Long): Boolean {

@@ -1,6 +1,7 @@
 package com.minico.service
 
 import com.minico.config.MinicoProperties
+import com.minico.domain.BuildTool
 import com.minico.domain.DeploymentHistory
 import com.minico.domain.DeploymentStatus
 import com.minico.domain.ServiceStatus
@@ -75,6 +76,41 @@ class DeploymentService(
 
                 // Step 2: build
                 sendEvent(emitter, "step", "build")
+                val releaseDir = File(props.releasesDir, svc.name).also { it.mkdirs() }
+
+                if (svc.buildTool == BuildTool.NPM) {
+                    val installResult = runCommand(listOf("npm", "install"), svc.workingDir, emitter)
+                    if (installResult != 0) {
+                        fail(deploymentId, svc.id, emitter, "npm install failed (exit $installResult)")
+                        return@execute
+                    }
+                    val buildResult = runCommand(listOf("npm", "run", "build"), svc.workingDir, emitter)
+                    if (buildResult != 0) {
+                        fail(deploymentId, svc.id, emitter, "npm run build failed (exit $buildResult)")
+                        return@execute
+                    }
+                    sendEvent(emitter, "info", "Build complete")
+
+                    // Step 3: stop old, back up current build output, start new
+                    sendEvent(emitter, "step", "restart")
+                    serviceManagement.stop(svc.id)
+                    Thread.sleep(1000)
+
+                    val nextDir = File(svc.workingDir, ".next")
+                    if (nextDir.exists()) {
+                        val backupDir = File(releaseDir, "previous_build")
+                        backupDir.deleteRecursively()
+                        nextDir.copyRecursively(backupDir, overwrite = true)
+                    }
+
+                    val started = serviceManagement.start(svc.id)
+                    deploymentRepo.updateStatus(deploymentId, DeploymentStatus.SUCCESS)
+                    sendEvent(emitter, "step", "done")
+                    sendEvent(emitter, "info", "Service started with PID ${started.pid}")
+                    emitter.complete()
+                    return@execute
+                }
+
                 val gradlew = if (File(svc.workingDir, "gradlew").exists()) "./gradlew" else "gradle"
                 val buildResult = runCommand(
                     listOf(gradlew, "build", "-x", "test"),
@@ -99,7 +135,6 @@ class DeploymentService(
                 Thread.sleep(1000)
 
                 // Backup current JAR before replacing
-                val releaseDir = File(props.releasesDir, svc.name).also { it.mkdirs() }
                 svc.jarPath?.let { currentJar ->
                     val current = File(currentJar)
                     if (current.exists()) current.copyTo(File(releaseDir, "previous.jar"), overwrite = true)
@@ -139,8 +174,10 @@ class DeploymentService(
         if (props.serviceWhitelistEnabled && !svc.whitelisted) {
             throw IllegalStateException("Service '${svc.name}' is not whitelisted for deployment")
         }
-        require(svc.jarPath != null && File(svc.jarPath).exists()) {
-            "현재 JAR 파일이 없습니다. 먼저 배포를 실행하세요."
+        if (svc.buildTool == BuildTool.GRADLE) {
+            require(svc.jarPath != null && File(svc.jarPath).exists()) {
+                "현재 JAR 파일이 없습니다. 먼저 배포를 실행하세요."
+            }
         }
         val deployment = deploymentRepo.save(
             DeploymentHistory(
@@ -188,8 +225,16 @@ class DeploymentService(
     fun rollback(serviceId: Long): Long {
         val svc = serviceRepo.findById(serviceId)
             ?: throw NoSuchElementException("Service $serviceId not found")
-        val previousJar = File(props.releasesDir, "${svc.name}/previous.jar")
-        require(previousJar.exists()) { "이전 버전 JAR가 없습니다 (아직 배포 이력이 없거나 첫 배포입니다)" }
+
+        val previousArtifact = if (svc.buildTool == BuildTool.NPM) {
+            File(props.releasesDir, "${svc.name}/previous_build")
+        } else {
+            File(props.releasesDir, "${svc.name}/previous.jar")
+        }
+        require(previousArtifact.exists()) {
+            if (svc.buildTool == BuildTool.NPM) "이전 빌드 결과물이 없습니다 (아직 배포 이력이 없거나 첫 배포입니다)"
+            else "이전 버전 JAR가 없습니다 (아직 배포 이력이 없거나 첫 배포입니다)"
+        }
 
         val rollback = deploymentRepo.save(
             DeploymentHistory(
@@ -198,7 +243,7 @@ class DeploymentService(
                 status = DeploymentStatus.RUNNING,
                 triggeredBy = "rollback",
                 previousJarPath = svc.jarPath,
-                jarPath = previousJar.absolutePath,
+                jarPath = previousArtifact.absolutePath,
             )
         )
         return rollback.id
@@ -207,7 +252,7 @@ class DeploymentService(
     fun streamRollback(rollbackId: Long, emitter: SseEmitter) {
         val rollback = deploymentRepo.findById(rollbackId) ?: return
         val svc = serviceRepo.findById(rollback.serviceId) ?: return
-        val previousJar = File(rollback.jarPath ?: return)
+        val previousArtifact = File(rollback.jarPath ?: return)
 
         val executor = Executors.newSingleThreadExecutor()
         executor.execute {
@@ -216,9 +261,21 @@ class DeploymentService(
                 serviceManagement.stop(svc.id)
                 Thread.sleep(1000)
 
+                if (svc.buildTool == BuildTool.NPM) {
+                    val nextDir = File(svc.workingDir, ".next")
+                    nextDir.deleteRecursively()
+                    previousArtifact.copyRecursively(nextDir, overwrite = true)
+                    val started = serviceManagement.start(svc.id)
+                    deploymentRepo.updateStatus(rollbackId, DeploymentStatus.ROLLED_BACK)
+                    sendEvent(emitter, "step", "done")
+                    sendEvent(emitter, "info", "이전 빌드로 롤백 완료 — PID ${started.pid}")
+                    emitter.complete()
+                    return@execute
+                }
+
                 // Restore previous JAR into build/libs
-                val targetJar = File(svc.workingDir, "build/libs/${previousJar.name.replace("previous", svc.name)}")
-                previousJar.copyTo(targetJar, overwrite = true)
+                val targetJar = File(svc.workingDir, "build/libs/${previousArtifact.name.replace("previous", svc.name)}")
+                previousArtifact.copyTo(targetJar, overwrite = true)
 
                 serviceRepo.updateJarPath(svc.id, targetJar.absolutePath)
                 if (svc.startCommand.contains("{jar_path}")) {

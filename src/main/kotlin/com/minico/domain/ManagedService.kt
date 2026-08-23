@@ -8,6 +8,7 @@ data class ManagedService(
     val port: Int? = null,
     val workingDir: String,
     val startCommand: String,
+    val buildTool: BuildTool = BuildTool.GRADLE,
     val jarPath: String? = null,
     val gitRepo: String? = null,
     val branch: String = "main",
@@ -22,3 +23,5 @@ data class ManagedService(
 )
 
 enum class ServiceStatus { RUNNING, STOPPED, UNKNOWN, STARTING, ERROR }
+
+enum class BuildTool { GRADLE, NPM }

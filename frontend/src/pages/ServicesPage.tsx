@@ -6,7 +6,7 @@ import { Plus, Pencil, Trash2, X, Save } from 'lucide-react'
 
 const EMPTY: Partial<ManagedService> = {
   name: '', displayName: '', description: '', port: undefined,
-  workingDir: '', startCommand: '', gitRepo: '', branch: 'main',
+  workingDir: '', startCommand: '', buildTool: 'GRADLE', gitRepo: '', branch: 'main',
   healthCheckUrl: '', envFile: '', enabled: true, whitelisted: true,
 }
 
@@ -119,7 +119,18 @@ export default function ServicesPage() {
                 {field('port', '포트', 'number')}
               </div>
               {field('startCommand', '시작 명령어', 'text', true)}
-              {field('jarPath', 'JAR 경로')}
+              <div>
+                <label className="label block mb-1">빌드 시스템</label>
+                <select
+                  value={editing?.buildTool ?? 'GRADLE'}
+                  onChange={e => setEditing(prev => ({ ...prev, buildTool: e.target.value as ManagedService['buildTool'] }))}
+                  className="input w-full"
+                >
+                  <option value="GRADLE">Gradle (JAR)</option>
+                  <option value="NPM">npm (Next.js 등)</option>
+                </select>
+              </div>
+              {editing?.buildTool !== 'NPM' && field('jarPath', 'JAR 경로')}
               <div className="grid grid-cols-2 gap-3">
                 {field('gitRepo', 'Git 저장소 URL')}
                 {field('branch', '브랜치')}

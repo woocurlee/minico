@@ -1,5 +1,6 @@
 package com.minico.repository
 
+import com.minico.domain.BuildTool
 import com.minico.domain.ManagedService
 import com.minico.domain.ServiceStatus
 import org.springframework.jdbc.core.JdbcTemplate
@@ -20,6 +21,7 @@ class ManagedServiceRepository(private val jdbc: JdbcTemplate) {
             port = rs.getObject("port") as? Int,
             workingDir = rs.getString("working_dir"),
             startCommand = rs.getString("start_command"),
+            buildTool = BuildTool.valueOf(rs.getString("build_tool") ?: "GRADLE"),
             jarPath = rs.getString("jar_path"),
             gitRepo = rs.getString("git_repo"),
             branch = rs.getString("branch") ?: "main",
@@ -48,9 +50,9 @@ class ManagedServiceRepository(private val jdbc: JdbcTemplate) {
         jdbc.update({ conn ->
             conn.prepareStatement(
                 """INSERT INTO managed_services
-                   (name, display_name, description, port, working_dir, start_command,
+                   (name, display_name, description, port, working_dir, start_command, build_tool,
                     jar_path, git_repo, branch, health_check_url, env_file, enabled, whitelisted)
-                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 Statement.RETURN_GENERATED_KEYS
             ).apply {
                 setString(1, service.name)
@@ -59,13 +61,14 @@ class ManagedServiceRepository(private val jdbc: JdbcTemplate) {
                 setObject(4, service.port)
                 setString(5, service.workingDir)
                 setString(6, service.startCommand)
-                setString(7, service.jarPath)
-                setString(8, service.gitRepo)
-                setString(9, service.branch)
-                setString(10, service.healthCheckUrl)
-                setString(11, service.envFile)
-                setInt(12, if (service.enabled) 1 else 0)
-                setInt(13, if (service.whitelisted) 1 else 0)
+                setString(7, service.buildTool.name)
+                setString(8, service.jarPath)
+                setString(9, service.gitRepo)
+                setString(10, service.branch)
+                setString(11, service.healthCheckUrl)
+                setString(12, service.envFile)
+                setInt(13, if (service.enabled) 1 else 0)
+                setInt(14, if (service.whitelisted) 1 else 0)
             }
         }, keyHolder)
         return service.copy(id = keyHolder.key!!.toLong())
@@ -74,12 +77,12 @@ class ManagedServiceRepository(private val jdbc: JdbcTemplate) {
     fun update(service: ManagedService) {
         jdbc.update(
             """UPDATE managed_services SET
-               display_name=?, description=?, port=?, working_dir=?, start_command=?,
+               display_name=?, description=?, port=?, working_dir=?, start_command=?, build_tool=?,
                jar_path=?, git_repo=?, branch=?, health_check_url=?, env_file=?,
                enabled=?, whitelisted=?, updated_at=datetime('now')
                WHERE id=?""",
             service.displayName, service.description, service.port,
-            service.workingDir, service.startCommand, service.jarPath,
+            service.workingDir, service.startCommand, service.buildTool.name, service.jarPath,
             service.gitRepo, service.branch, service.healthCheckUrl, service.envFile,
             if (service.enabled) 1 else 0, if (service.whitelisted) 1 else 0,
             service.id

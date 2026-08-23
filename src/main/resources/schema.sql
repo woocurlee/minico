@@ -6,6 +6,7 @@ CREATE TABLE IF NOT EXISTS managed_services (
     port        INTEGER,
     working_dir TEXT    NOT NULL,
     start_command TEXT  NOT NULL,
+    build_tool  TEXT    DEFAULT 'GRADLE',
     jar_path    TEXT,
     git_repo    TEXT,
     branch      TEXT    DEFAULT 'main',

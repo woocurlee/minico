@@ -1,5 +1,6 @@
 export type ServiceStatus = 'RUNNING' | 'STOPPED' | 'UNKNOWN' | 'STARTING' | 'ERROR'
 export type DeploymentStatus = 'PENDING' | 'RUNNING' | 'SUCCESS' | 'FAILED' | 'ROLLED_BACK'
+export type BuildTool = 'GRADLE' | 'NPM'
 
 export interface ManagedService {
   id: number
@@ -9,6 +10,7 @@ export interface ManagedService {
   port?: number
   workingDir: string
   startCommand: string
+  buildTool: BuildTool
   jarPath?: string
   gitRepo?: string
   branch: string
