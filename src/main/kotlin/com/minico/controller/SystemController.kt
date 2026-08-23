@@ -1,6 +1,8 @@
 package com.minico.controller
 
 import com.minico.service.SelfDeploymentService
+import com.minico.service.BuildInfo
+import com.minico.service.BuildInfoService
 import org.springframework.http.MediaType
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
@@ -15,7 +17,11 @@ import java.nio.file.FileSystems
 @RequestMapping("/api/system")
 class SystemController(
     private val selfDeploymentService: SelfDeploymentService,
+    private val buildInfoService: BuildInfoService,
 ) {
+
+    @GetMapping("/version")
+    fun version(): BuildInfo = buildInfoService.get()
 
     @GetMapping("/stats")
     fun stats(): Map<String, Any> {

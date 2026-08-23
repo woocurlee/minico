@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { systemApi } from '../api/metrics'
-import type { SystemStats } from '../types'
-import { CloudUpload, RefreshCw } from 'lucide-react'
+import type { BuildInfo, SystemStats } from '../types'
+import { CheckCircle2, CloudUpload, RefreshCw, TriangleAlert } from 'lucide-react'
+import clsx from 'clsx'
 
 function fmtBytes(b: number) {
   if (b > 1e9) return `${(b / 1e9).toFixed(2)} GB`
@@ -16,6 +17,30 @@ function fmtUptime(ms: number) {
   return `${h}h ${m}m`
 }
 
+function formatBuildTime(value: string) {
+  if (value === 'unknown') return value
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString()
+}
+
+function VersionStatus({ buildInfo }: { buildInfo: BuildInfo }) {
+  if (buildInfo.latest === true) {
+    return (
+      <span className="flex items-center gap-1.5 text-xs text-emerald-600 dark:text-emerald-400 whitespace-nowrap">
+        <CheckCircle2 size={15} /> Latest
+      </span>
+    )
+  }
+  if (buildInfo.latest === false) {
+    return (
+      <span className="flex items-center gap-1.5 text-xs text-red-600 dark:text-red-400 whitespace-nowrap">
+        <TriangleAlert size={15} /> Outdated
+      </span>
+    )
+  }
+  return <span className="text-xs text-gray-400 whitespace-nowrap">Status unknown</span>
+}
+
 function ProgressBar({ value, max, color = 'bg-sky-500' }: { value: number; max: number; color?: string }) {
   const pct = Math.min(100, (value / max) * 100)
   return (
@@ -28,6 +53,7 @@ function ProgressBar({ value, max, color = 'bg-sky-500' }: { value: number; max:
 export default function SystemPage() {
   const [stats, setStats] = useState<SystemStats | null>(null)
   const [ports, setPorts] = useState<string[]>([])
+  const [buildInfo, setBuildInfo] = useState<BuildInfo | null>(null)
   const [loading, setLoading] = useState(false)
   const [redeploying, setRedeploying] = useState(false)
   const [deploymentLogs, setDeploymentLogs] = useState<string[]>([])
@@ -36,9 +62,10 @@ export default function SystemPage() {
   const load = async () => {
     setLoading(true)
     try {
-      const [s, p] = await Promise.allSettled([systemApi.stats(), systemApi.ports()])
+      const [s, p, v] = await Promise.allSettled([systemApi.stats(), systemApi.ports(), systemApi.version()])
       if (s.status === 'fulfilled') setStats(s.value)
       if (p.status === 'fulfilled') setPorts(p.value.ports)
+      if (v.status === 'fulfilled') setBuildInfo(v.value)
     } finally {
       setLoading(false)
     }
@@ -130,6 +157,31 @@ export default function SystemPage() {
               </div>
             ))}
           </div>
+        </div>
+      )}
+
+      {buildInfo && (
+        <div className={clsx(
+          'card',
+          buildInfo.latest === false && 'border-red-300 dark:border-red-900',
+        )}>
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <h2 className="text-sm font-semibold text-gray-500 dark:text-gray-400">Build</h2>
+              <div className="mt-3 grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
+                <div><div className="label">Version</div><div className="mt-1 font-mono">{buildInfo.version}</div></div>
+                <div><div className="label">Commit</div><div className="mt-1 font-mono" title={buildInfo.commitSha}>{buildInfo.commitSha.slice(0, 12)}</div></div>
+                <div><div className="label">Branch</div><div className="mt-1 font-mono">{buildInfo.branch}</div></div>
+                <div><div className="label">Build time</div><div className="mt-1">{formatBuildTime(buildInfo.buildTime)}</div></div>
+              </div>
+            </div>
+            <VersionStatus buildInfo={buildInfo} />
+          </div>
+          {buildInfo.latest === false && (
+            <div className="mt-3 text-xs text-red-600 dark:text-red-400 font-mono">
+              Expected {buildInfo.expectedCommitSha.slice(0, 12)} — the running build is not the latest deployment target.
+            </div>
+          )}
         </div>
       )}
 
