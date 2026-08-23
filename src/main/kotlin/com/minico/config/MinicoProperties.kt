@@ -12,6 +12,7 @@ class MinicoProperties {
     var logRetentionDays: Int = 30
     var healthCheck: HealthCheckProps = HealthCheckProps()
     var slack: SlackProps = SlackProps()
+    var selfDeployment: SelfDeploymentProps = SelfDeploymentProps()
 
     class HealthCheckProps {
         var intervalSeconds: Long = 30
@@ -20,5 +21,11 @@ class MinicoProperties {
     class SlackProps {
         var enabled: Boolean = false
         var webhookUrl: String = ""
+    }
+
+    class SelfDeploymentProps {
+        var workingDir: String = "."
+        var branch: String = "main"
+        var jarPath: String = ""
     }
 }
