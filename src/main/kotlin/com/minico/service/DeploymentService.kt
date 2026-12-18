@@ -1,6 +1,7 @@
 package com.minico.service
 
 import com.minico.config.MinicoProperties
+import com.minico.domain.ManagedService
 import com.minico.domain.BuildTool
 import com.minico.domain.DeploymentHistory
 import com.minico.domain.DeploymentStatus
@@ -46,126 +47,99 @@ class DeploymentService(
         return deployment.id
     }
 
-    fun streamDeployment(deploymentId: Long, emitter: SseEmitter) {
-        activeEmitters[deploymentId] = emitter
-        val deployment = deploymentRepo.findById(deploymentId)
-            ?: run { emitter.completeWithError(NoSuchElementException("Deployment $deploymentId not found")); return }
-        val svc = serviceRepo.findById(deployment.serviceId)
-            ?: run { emitter.completeWithError(NoSuchElementException("Service not found")); return }
+    private val busy = ConcurrentHashMap<Long, Long>()
 
+    fun streamDeployment(deploymentId: Long, emitter: SseEmitter) = runRelease(deploymentId, emitter, false)
+
+    fun streamRollback(rollbackId: Long, emitter: SseEmitter) = runRelease(rollbackId, emitter, true)
+
+    private fun runRelease(id: Long, emitter: SseEmitter, rollback: Boolean) {
+        val history = deploymentRepo.findById(id)
+            ?: return emitter.completeWithError(NoSuchElementException("Deployment $id not found"))
+        val serviceId = history.serviceId
+        val active = busy.putIfAbsent(serviceId, id)
+        if (active != null) {
+            if (active != id && history.status == DeploymentStatus.RUNNING) {
+                deploymentRepo.updateStatus(id, DeploymentStatus.FAILED, errorMessage = "Release in progress")
+            }
+            return emitter.completeWithError(IllegalStateException("Release in progress"))
+        }
+        // A disconnected event stream must not interrupt a file swap or recovery.
         val executor = Executors.newSingleThreadExecutor()
         executor.execute {
             try {
-                serviceRepo.updateStatus(svc.id, ServiceStatus.STARTING)
-
-                // Step 1: git pull
-                sendEvent(emitter, "step", "git_pull")
-                val gitResult = runCommand(
-                    listOf("git", "pull", "origin", svc.branch),
-                    svc.workingDir, emitter
-                )
-                if (gitResult != 0) {
-                    fail(deploymentId, svc.id, emitter, "git pull failed (exit $gitResult)")
-                    return@execute
-                }
-
-                // Capture commit hash
-                val commitHash = runCapture(listOf("git", "rev-parse", "--short", "HEAD"), svc.workingDir)
-                    ?.trim() ?: "unknown"
-                sendEvent(emitter, "info", "Commit: $commitHash")
-
-                // Step 2: build
-                sendEvent(emitter, "step", "build")
-                val releaseDir = File(props.releasesDir, svc.name).also { it.mkdirs() }
-
-                if (svc.buildTool == BuildTool.NPM) {
-                    val installResult = runCommand(listOf("npm", "install"), svc.workingDir, emitter)
-                    if (installResult != 0) {
-                        fail(deploymentId, svc.id, emitter, "npm install failed (exit $installResult)")
-                        return@execute
-                    }
-                    val buildResult = runCommand(listOf("npm", "run", "build"), svc.workingDir, emitter)
-                    if (buildResult != 0) {
-                        fail(deploymentId, svc.id, emitter, "npm run build failed (exit $buildResult)")
-                        return@execute
-                    }
-                    sendEvent(emitter, "info", "Build complete")
-
-                    // Step 3: stop old, back up current build output, start new
-                    sendEvent(emitter, "step", "restart")
-                    serviceManagement.stop(svc.id)
-                    Thread.sleep(1000)
-
-                    val nextDir = File(svc.workingDir, ".next")
-                    if (nextDir.exists()) {
-                        val backupDir = File(releaseDir, "previous_build")
-                        backupDir.deleteRecursively()
-                        nextDir.copyRecursively(backupDir, overwrite = true)
-                    }
-
-                    val started = serviceManagement.start(svc.id)
-                    deploymentRepo.updateStatus(deploymentId, DeploymentStatus.SUCCESS)
-                    sendEvent(emitter, "step", "done")
-                    sendEvent(emitter, "info", "Service started with PID ${started.pid}")
+                if (deploymentRepo.findById(id)?.status != DeploymentStatus.RUNNING) {
                     emitter.complete()
                     return@execute
                 }
-
-                val gradlew = if (File(svc.workingDir, "gradlew").exists()) "./gradlew" else "gradle"
-                val buildResult = runCommand(
-                    listOf(gradlew, "build", "-x", "test"),
-                    svc.workingDir, emitter
-                )
-                if (buildResult != 0) {
-                    fail(deploymentId, svc.id, emitter, "build failed (exit $buildResult)")
-                    return@execute
+                val svc = serviceManagement.getById(serviceId)
+                val files = ReleaseFiles(svc, props.releasesDir)
+                if (rollback) {
+                    require(files.valid(files.previous)) { "Missing rollback artifact" }
+                    require(files.live != null) { "Cannot determine rollback target" }
                 }
-
-                // Find JAR
-                val jarFile = findJar(svc.workingDir)
-                if (jarFile == null) {
-                    fail(deploymentId, svc.id, emitter, "No JAR found after build")
-                    return@execute
+                files.capture()
+                var stopped = false
+                var started = false
+                var recovered = false
+                try {
+                    val artifact = if (rollback) files.previous else build(svc, emitter)
+                    sendEvent(emitter, "step", if (rollback) "rollback" else "restart")
+                    serviceManagement.stop(serviceId)
+                    stopped = true
+                    val installed = files.install(artifact)
+                    val jar = installed.absolutePath.takeIf { svc.buildTool == BuildTool.GRADLE }
+                    if (jar != null) serviceRepo.updateJarPath(serviceId, jar)
+                    val running = serviceManagement.start(serviceId)
+                    started = true
+                    if (rollback) deploymentRepo.updateStatus(id, DeploymentStatus.ROLLED_BACK)
+                    else files.commit(installed) {
+                        deploymentRepo.updateStatus(id, DeploymentStatus.SUCCESS, jarPath = jar)
+                    }
+                    recovered = true
+                    sendEvent(emitter, "info", "Service started with PID ${running.pid}")
+                } catch (e: Exception) {
+                    if (started) serviceManagement.stop(serviceId)
+                    files.restore()
+                    if (stopped && svc.buildTool == BuildTool.GRADLE) serviceRepo.updateJarPath(serviceId, svc.jarPath)
+                    recovered = true
+                    if (stopped && svc.pid != null) serviceManagement.start(serviceId)
+                    throw e
+                } finally {
+                    if (recovered) files.discard()
                 }
-                sendEvent(emitter, "info", "Built: ${jarFile.name}")
-
-                // Step 3: stop old, start new
-                sendEvent(emitter, "step", "restart")
-                serviceManagement.stop(svc.id)
-                Thread.sleep(1000)
-
-                // Backup current JAR before replacing
-                svc.jarPath?.let { currentJar ->
-                    val current = File(currentJar)
-                    if (current.exists()) current.copyTo(File(releaseDir, "previous.jar"), overwrite = true)
-                }
-
-                serviceRepo.updateJarPath(svc.id, jarFile.absolutePath)
-                if (svc.startCommand.contains("{jar_path}")) {
-                    val startCmd = svc.startCommand.replace("{jar_path}", jarFile.absolutePath)
-                    val updatedSvc = serviceRepo.findById(svc.id)!!.copy(startCommand = startCmd)
-                    serviceRepo.update(updatedSvc)
-                }
-                val started = serviceManagement.start(svc.id)
-
-                deploymentRepo.updateStatus(
-                    deploymentId, DeploymentStatus.SUCCESS,
-                    jarPath = jarFile.absolutePath
-                )
                 sendEvent(emitter, "step", "done")
-                sendEvent(emitter, "info", "Service started with PID ${started.pid}")
                 emitter.complete()
             } catch (e: Exception) {
-                log.error("Deployment $deploymentId failed", e)
-                fail(deploymentId, svc.id, emitter, e.message ?: "Unknown error")
+                log.error("Release $id failed", e)
+                deploymentRepo.updateStatus(id, DeploymentStatus.FAILED, errorMessage = e.message)
+                sendEvent(emitter, "error", e.message ?: "Release failed")
+                emitter.complete()
             } finally {
-                activeEmitters.remove(deploymentId)
+                busy.remove(serviceId, id)
                 executor.shutdown()
             }
         }
+    }
 
-        emitter.onCompletion { executor.shutdownNow(); activeEmitters.remove(deploymentId) }
-        emitter.onTimeout { executor.shutdownNow(); activeEmitters.remove(deploymentId) }
+    private fun build(svc: ManagedService, emitter: SseEmitter): File {
+        fun run(vararg args: String) {
+            val exit = runCommand(args.toList(), svc.workingDir, emitter)
+            check(exit == 0) { "${args.joinToString(" ")} failed (exit $exit)" }
+        }
+        sendEvent(emitter, "step", "git_pull")
+        run("git", "pull", "origin", svc.branch)
+        val hash = runCapture(listOf("git", "rev-parse", "--short", "HEAD"), svc.workingDir)
+        sendEvent(emitter, "info", "Commit: ${hash?.trim()}")
+        sendEvent(emitter, "step", "build")
+        if (svc.buildTool == BuildTool.NPM) {
+            run("npm", "install")
+            run("npm", "run", "build")
+            return File(svc.workingDir, ".next")
+        }
+        val gradlew = if (File(svc.workingDir, "gradlew").exists()) "./gradlew" else "gradle"
+        run(gradlew, "build", "-x", "test")
+        return findJar(svc.workingDir) ?: error("No JAR found after build")
     }
 
     fun rollout(serviceId: Long): Long {
@@ -247,55 +221,6 @@ class DeploymentService(
             )
         )
         return rollback.id
-    }
-
-    fun streamRollback(rollbackId: Long, emitter: SseEmitter) {
-        val rollback = deploymentRepo.findById(rollbackId) ?: return
-        val svc = serviceRepo.findById(rollback.serviceId) ?: return
-        val previousArtifact = File(rollback.jarPath ?: return)
-
-        val executor = Executors.newSingleThreadExecutor()
-        executor.execute {
-            try {
-                sendEvent(emitter, "step", "rollback")
-                serviceManagement.stop(svc.id)
-                Thread.sleep(1000)
-
-                if (svc.buildTool == BuildTool.NPM) {
-                    val nextDir = File(svc.workingDir, ".next")
-                    nextDir.deleteRecursively()
-                    previousArtifact.copyRecursively(nextDir, overwrite = true)
-                    val started = serviceManagement.start(svc.id)
-                    deploymentRepo.updateStatus(rollbackId, DeploymentStatus.ROLLED_BACK)
-                    sendEvent(emitter, "step", "done")
-                    sendEvent(emitter, "info", "이전 빌드로 롤백 완료 — PID ${started.pid}")
-                    emitter.complete()
-                    return@execute
-                }
-
-                // Restore previous JAR into build/libs
-                val targetJar = File(svc.workingDir, "build/libs/${previousArtifact.name.replace("previous", svc.name)}")
-                previousArtifact.copyTo(targetJar, overwrite = true)
-
-                serviceRepo.updateJarPath(svc.id, targetJar.absolutePath)
-                if (svc.startCommand.contains("{jar_path}")) {
-                    val startCmd = svc.startCommand.replace("{jar_path}", targetJar.absolutePath)
-                    serviceRepo.update(svc.copy(startCommand = startCmd, jarPath = targetJar.absolutePath))
-                }
-                val started = serviceManagement.start(svc.id)
-
-                deploymentRepo.updateStatus(rollbackId, DeploymentStatus.ROLLED_BACK)
-                sendEvent(emitter, "step", "done")
-                sendEvent(emitter, "info", "이전 버전으로 롤백 완료 — PID ${started.pid}")
-                emitter.complete()
-            } catch (e: Exception) {
-                fail(rollbackId, svc.id, emitter, e.message ?: "Rollback failed")
-            } finally {
-                executor.shutdown()
-            }
-        }
-        emitter.onCompletion { executor.shutdownNow() }
-        emitter.onTimeout { executor.shutdownNow() }
     }
 
     private fun runCommand(cmd: List<String>, workingDir: String, emitter: SseEmitter): Int {

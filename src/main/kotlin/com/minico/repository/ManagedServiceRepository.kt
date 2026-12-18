@@ -96,7 +96,7 @@ class ManagedServiceRepository(private val jdbc: JdbcTemplate) {
         )
     }
 
-    fun updateJarPath(id: Long, jarPath: String) {
+    fun updateJarPath(id: Long, jarPath: String?) {
         jdbc.update(
             "UPDATE managed_services SET jar_path=?, updated_at=datetime('now') WHERE id=?",
             jarPath, id
