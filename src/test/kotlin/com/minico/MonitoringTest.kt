@@ -4,6 +4,8 @@ import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.minico.config.MinicoProperties
 import com.minico.repository.ManagedServiceRepository
 import com.minico.service.HealthCheckService
+import com.minico.service.MonitoringAlerts
+import com.minico.service.MonitoringEmail
 import com.minico.service.MonitoringSlack
 import com.sun.net.httpserver.HttpServer
 import org.junit.jupiter.api.Assertions.*
@@ -48,7 +50,7 @@ class MonitoringTest {
             }
             val mapper = jacksonObjectMapper()
             val monitor = HealthCheckService(ManagedServiceRepository(jdbc), config, jdbc, mapper,
-                timer, MonitoringSlack(config, mapper))
+                timer, MonitoringAlerts(MonitoringSlack(config, mapper), MonitoringEmail(config)))
             monitor.checkAll()
             assertEquals("UP", monitor.results().single { it.scope == "Local" }.state)
             assertEquals("PENDING", monitor.results().single { it.scope == "Public" }.state)
@@ -58,8 +60,8 @@ class MonitoringTest {
             code.set(200)
             monitor.checkAll()
             monitor.checkAll()
-            assertTrue(messages.remove().contains("RECOVERED after 3"))
-            assertTrue(messages.isEmpty())
+            assertTrue(messages.poll(5, TimeUnit.SECONDS)?.contains("RECOVERED after 3") == true)
+            assertNull(messages.poll(500, TimeUnit.MILLISECONDS))
         } finally {
             timer.shutdown()
             server.stop(0)

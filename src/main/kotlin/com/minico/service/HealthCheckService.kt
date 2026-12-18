@@ -33,7 +33,7 @@ class HealthCheckService(
     private val jdbc: JdbcTemplate,
     private val json: ObjectMapper,
     private val scheduler: TaskScheduler,
-    private val slack: MonitoringSlack,
+    private val alerts: MonitoringAlerts,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
     private val client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(Duration.ofSeconds(3)).build()
@@ -87,8 +87,8 @@ class HealthCheckService(
         val label = "minico: ${svc.name} [$scope]"
         when {
             state == "PENDING" -> scheduler.schedule({ confirm(result) }, Instant.ofEpochMilli(since + 30_000))
-            state == "DOWN" && old?.state != "DOWN" -> slack.send("$label DOWN — $reason")
-            state == "UP" && old?.state == "DOWN" -> slack.send("$label RECOVERED after ${(now - since) / 1000}s")
+            state == "DOWN" && old?.state != "DOWN" -> alerts.send("$label DOWN — $reason")
+            state == "UP" && old?.state == "DOWN" -> alerts.send("$label RECOVERED after ${(now - since) / 1000}s")
         }
         return status
     }
