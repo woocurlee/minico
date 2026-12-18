@@ -113,6 +113,15 @@ minico:
   slack:
     enabled: false                        # Slack 알림 on/off
     webhook-url: ""                       # Slack 수신 웹훅 URL
+  email:
+    enabled: false                        # 이메일 알림 on/off
+    host: ""                              # SMTP 서버
+    port: 465
+    ssl: true                             # true: 465 TLS, false: 587 STARTTLS(필수)
+    username: ""                          # SMTP 로그인 계정
+    password-file: ""                     # 비밀번호 파일 경로 (0600, 저장소 밖)
+    from: ""                              # 발신 주소 (로그인 계정 또는 별칭)
+    to: ""                                # 수신 주소
   nginx-logs:                             # 서비스명 → nginx access log 경로
     # 서비스 추가 시 여기에 항목 추가 (아래 '서비스 추가 방법' 참고)
 ```
@@ -254,7 +263,7 @@ POST /api/metrics/ingest?service={서비스명}&status={HTTP_STATUS}&latency={ms
 - 30초 주기로 모든 enabled 서비스 체크 (스케줄러)
 - HTTP 헬스체크 URL이 있으면 GET 요청 후 200-399 확인
 - URL이 없으면 PID 생존 여부(`ProcessHandle.isAlive`) 확인
-- RUNNING → 비정상 전환 시 Slack 웹훅 알림 (설정 시)
+- RUNNING → 비정상 전환 및 복구 시 Slack 웹훅·이메일 알림 (각각 설정 시, 채널별 독립 전송)
 
 ### 메트릭 (`/metrics`)
 

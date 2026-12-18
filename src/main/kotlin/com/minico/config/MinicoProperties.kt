@@ -12,6 +12,7 @@ class MinicoProperties {
     var logRetentionDays: Int = 30
     var healthCheck: HealthCheckProps = HealthCheckProps()
     var slack: SlackProps = SlackProps()
+    var email: EmailProps = EmailProps()
     var selfDeployment: SelfDeploymentProps = SelfDeploymentProps()
 
     class HealthCheckProps {
@@ -23,6 +24,17 @@ class MinicoProperties {
         var enabled: Boolean = false
         var webhookUrl: String = ""
         var webhookFile: String = ""
+    }
+
+    class EmailProps {
+        var enabled: Boolean = false
+        var host: String = ""
+        var port: Int = 465
+        var ssl: Boolean = true
+        var username: String = ""
+        var passwordFile: String = ""
+        var from: String = ""
+        var to: String = ""
     }
 
     class SelfDeploymentProps {

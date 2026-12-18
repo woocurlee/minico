@@ -26,6 +26,15 @@ minico:
   slack:
     enabled: false
     webhook-url: ""
+  email:
+    enabled: false
+    host: ""
+    port: 465
+    ssl: true            # true: TLS from connect (465), false: STARTTLS required (587)
+    username: ""
+    password-file: ""
+    from: ""
+    to: ""
   nginx-logs: {}
   # nginx log paths are environment-specific.
   # Override in application-local.yml (gitignored):

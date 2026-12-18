@@ -20,7 +20,7 @@ Self-hosted management dashboard for services running on a Mac Mini.
 - **CI/CD deployment** — git pull → gradle build → restart with real-time output stream
 - **Rollback** — one-click revert to any previous successful JAR
 - **Request metrics** — per-minute aggregation, time-series charts (1h/24h/7d)
-- **Health checks** — HTTP or PID-based, Slack outage and recovery alerts
+- **Health checks** — HTTP or PID-based, Slack and email outage and recovery alerts
 - **System stats** — CPU, memory, JVM heap, disk, active TCP ports
 
 ## Quick start
@@ -66,6 +66,15 @@ minico:
   slack:
     enabled: true
     webhook-url: https://hooks.slack.com/services/XXX/YYY/ZZZ
+  email:
+    enabled: true
+    host: smtp.example.com
+    port: 465
+    ssl: true               # false: STARTTLS, usually port 587
+    username: admin@example.com
+    password-file: /path/outside/repo/smtp-password
+    from: alerts@example.com
+    to: me@example.com
 ```
 
 ## Project structure
@@ -139,3 +148,13 @@ Set `MINICO_SLACK_ENABLED=true` and `MINICO_SLACK_WEBHOOKFILE` in the service
 environment and restart Minico. The file should be owner-readable only (0600).
 Minico reads it at send time, taking precedence over `MINICO_SLACK_WEBHOOKURL`. Keep webhook values outside the repository
 and packaged resources. Acceptance requires HTTP 200 and an `ok` body.
+
+Email alerts cover the same events as Slack. Set `minico.email.*` as shown above,
+or `MINICO_EMAIL_ENABLED`, `MINICO_EMAIL_HOST`, `MINICO_EMAIL_PASSWORDFILE` and so on, then
+restart Minico. The password file should be 0600 and outside the repository.
+Minico reads it at send time and strips surrounding whitespace. TLS and
+certificate verification are always on. `from` must be the login or an alias
+that the SMTP server lets it send as.
+
+Slack and email each have their own delivery thread and make one attempt per
+event, so a failure or timeout in one delays neither the other nor the probes.
