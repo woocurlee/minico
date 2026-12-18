@@ -1,84 +1,151 @@
 package com.minico.service
 
+import com.fasterxml.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.module.kotlin.readValue
 import com.minico.config.MinicoProperties
+import com.minico.domain.ManagedService
 import com.minico.domain.ServiceStatus
 import com.minico.repository.ManagedServiceRepository
 import org.slf4j.LoggerFactory
+import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.scheduling.TaskScheduler
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Service
-import java.net.HttpURLConnection
-import java.net.URL
+import java.io.File
+import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import java.time.Duration
+import java.time.Instant
+import java.util.concurrent.TimeUnit
+
+data class HealthResult(
+    val serviceId: Long, val scope: String, val endpoint: String,
+    val state: String, val checkedAt: Long, val reason: String,
+    val failedAt: Long? = null,
+)
 
 @Service
 class HealthCheckService(
     private val serviceRepo: ManagedServiceRepository,
     private val props: MinicoProperties,
+    private val jdbc: JdbcTemplate,
+    private val json: ObjectMapper,
+    private val scheduler: TaskScheduler,
+    private val slack: MonitoringSlack,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
-    private val previousStatuses = mutableMapOf<Long, ServiceStatus>()
+    private val client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(Duration.ofSeconds(3)).build()
 
-    @Scheduled(fixedDelayString = "\${minico.health-check.interval-seconds:30}000")
-    fun checkAll() {
-        serviceRepo.findAll()
-            .filter { it.enabled }
-            .forEach { svc ->
-                val status = check(svc.id)
-                val previous = previousStatuses[svc.id]
-                if (previous != null && previous == ServiceStatus.RUNNING && status != ServiceStatus.RUNNING) {
-                    log.warn("Service '${svc.name}' is DOWN (was RUNNING)")
-                    notifySlack(svc.name, status)
-                }
-                previousStatuses[svc.id] = status
-            }
+    fun results(): List<HealthResult> = jdbc.query("SELECT result FROM health_results") { rs, _ ->
+        json.readValue<HealthResult>(rs.getString(1))
     }
 
+    @Scheduled(fixedRateString = "\${minico.health-check.interval-seconds:600}", timeUnit = TimeUnit.SECONDS)
+    fun checkAll() {
+        log.info("Monitoring sweep every {} seconds", props.healthCheck.intervalSeconds)
+        serviceRepo.findAll().filter { it.enabled }.forEach { svc ->
+            runCatching { check(svc.id) }.onFailure { log.error("Monitor failed for {}", svc.name, it) }
+        }
+    }
+
+    @Synchronized
     fun check(serviceId: Long): ServiceStatus {
         val svc = serviceRepo.findById(serviceId) ?: return ServiceStatus.UNKNOWN
-        val status = when {
-            svc.healthCheckUrl != null -> httpCheck(svc.healthCheckUrl)
-            svc.pid != null -> pidCheck(svc.pid)
-            else -> ServiceStatus.UNKNOWN
+        val local = observe(svc, "Local", svc.healthCheckUrl)
+        val publicUrl = props.healthCheck.publicUrls[svc.name]
+        if (publicUrl != null) observe(svc, "Public", publicUrl)
+        else jdbc.update("DELETE FROM health_results WHERE service_id=? AND scope='Public'", svc.id)
+        return local
+    }
+
+    @Synchronized
+    fun confirm(first: HealthResult) {
+        val svc = serviceRepo.findById(first.serviceId)?.takeIf { it.enabled } ?: return
+        val url = if (first.scope == "Local") svc.healthCheckUrl else props.healthCheck.publicUrls[svc.name] ?: return
+        if (first in results() && first.endpoint == (url ?: "PID")) observe(svc, first.scope, url)
+    }
+
+    private fun observe(svc: ManagedService, scope: String, url: String?): ServiceStatus {
+        val endpoint = url ?: "PID"
+        val old = results().firstOrNull { it.serviceId == svc.id && it.scope == scope && it.endpoint == endpoint }
+        val (status, reason) = probe(svc, url)
+        val now = System.currentTimeMillis()
+        val since = old?.failedAt ?: now
+        val state = when {
+            status == ServiceStatus.RUNNING -> "UP"
+            status == ServiceStatus.UNKNOWN -> "UNKNOWN"
+            now - since < 30_000 -> "PENDING"
+            else -> "DOWN"
         }
-        serviceRepo.updateStatus(serviceId, status, svc.pid)
+        val result = HealthResult(svc.id, scope, endpoint, state, now, reason,
+            since.takeIf { state == "PENDING" || state == "DOWN" })
+        jdbc.update("INSERT OR REPLACE INTO health_results(service_id,scope,result) VALUES(?,?,?)",
+            svc.id, scope, json.writeValueAsString(result))
+        if (scope == "Local") jdbc.update("UPDATE managed_services SET status=? WHERE id=?", status.name, svc.id)
+        val label = "minico: ${svc.name} [$scope]"
+        when {
+            state == "PENDING" -> scheduler.schedule({ confirm(result) }, Instant.ofEpochMilli(since + 30_000))
+            state == "DOWN" && old?.state != "DOWN" -> slack.send("$label DOWN — $reason")
+            state == "UP" && old?.state == "DOWN" -> slack.send("$label RECOVERED after ${(now - since) / 1000}s")
+        }
         return status
     }
 
-    private fun httpCheck(url: String): ServiceStatus {
-        return try {
-            val conn = URL(url).openConnection() as HttpURLConnection
-            conn.connectTimeout = 3000
-            conn.readTimeout = 3000
-            conn.requestMethod = "GET"
-            val code = conn.responseCode
-            conn.disconnect()
-            if (code in 200..399) ServiceStatus.RUNNING else ServiceStatus.ERROR
-        } catch (_: Exception) {
-            ServiceStatus.STOPPED
+    private fun probe(svc: ManagedService, url: String?): Pair<ServiceStatus, String> {
+        if (url == null) {
+            val pid = svc.pid ?: return ServiceStatus.UNKNOWN to "No endpoint or PID"
+            return if (ProcessHandle.of(pid).isPresent) ServiceStatus.RUNNING to "PID alive"
+            else ServiceStatus.STOPPED to "PID absent"
         }
-    }
-
-    private fun pidCheck(pid: Long): ServiceStatus {
         return try {
-            ProcessHandle.of(pid).map { if (it.isAlive) ServiceStatus.RUNNING else ServiceStatus.STOPPED }
-                .orElse(ServiceStatus.STOPPED)
-        } catch (_: Exception) {
-            ServiceStatus.UNKNOWN
-        }
-    }
-
-    private fun notifySlack(serviceName: String, status: ServiceStatus) {
-        if (!props.slack.enabled || props.slack.webhookUrl.isBlank()) return
-        try {
-            val payload = """{"text":"⚠️ minico: service *$serviceName* is now *${status.name}*"}"""
-            val conn = URL(props.slack.webhookUrl).openConnection() as HttpURLConnection
-            conn.requestMethod = "POST"
-            conn.doOutput = true
-            conn.setRequestProperty("Content-Type", "application/json")
-            conn.outputStream.use { it.write(payload.toByteArray()) }
-            conn.responseCode
-            conn.disconnect()
+            val request = HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(5)).GET().build()
+            val response = client.send(request, HttpResponse.BodyHandlers.ofString())
+            val code = response.statusCode()
+            when {
+                code !in 200..299 -> ServiceStatus.ERROR to "HTTP $code"
+                request.uri().path.endsWith("/health") &&
+                    (code != 200 || json.readTree(response.body())?.path("status")?.asText() != "UP") ->
+                    ServiceStatus.ERROR to "HTTP $code without UP status"
+                else -> ServiceStatus.RUNNING to "HTTP $code"
+            }
         } catch (e: Exception) {
-            log.error("Failed to send Slack notification", e)
+            ServiceStatus.ERROR to e.javaClass.simpleName
         }
+    }
+}
+
+@Service
+class MonitoringSlack(private val props: MinicoProperties, private val json: ObjectMapper) {
+    private val log = LoggerFactory.getLogger(javaClass)
+    private val client = HttpClient.newHttpClient()
+
+    init {
+        if (props.slack.enabled && props.slack.webhookFile.isNotBlank()) {
+            val readable = File(props.slack.webhookFile).canRead()
+            log.info("Slack monitoring enabled, webhook file readable={}", readable)
+        }
+    }
+
+    fun send(message: String): Boolean {
+        if (!props.slack.enabled) {
+            log.warn("Slack disabled: {}", message)
+            return false
+        }
+        val accepted = try {
+            val webhook = props.slack.webhookFile.takeIf { it.isNotBlank() }
+                ?.let { File(it).readText().trim() } ?: props.slack.webhookUrl
+            val request = HttpRequest.newBuilder(URI.create(webhook))
+                .timeout(Duration.ofSeconds(5)).header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(mapOf("text" to message))))
+                .build()
+            val response = client.send(request, HttpResponse.BodyHandlers.ofString())
+            response.statusCode() == 200 && response.body().trim() == "ok"
+        } catch (_: Exception) {
+            false
+        }
+        if (!accepted) log.error("Slack acceptance unconfirmed")
+        return accepted
     }
 }

@@ -1,15 +1,16 @@
 import { Play, Square, RefreshCw, ExternalLink } from 'lucide-react'
 import { useState } from 'react'
 import type { ManagedService } from '../types'
-import { servicesApi } from '../api/services'
+import { servicesApi, type HealthResult } from '../api/services'
 import { ServiceBadge } from './StatusBadge'
 
 interface Props {
+  checks?: HealthResult[]
   service: ManagedService
   onRefresh: () => void
 }
 
-export default function ServiceCard({ service, onRefresh }: Props) {
+export default function ServiceCard({ service, checks, onRefresh }: Props) {
   const [loading, setLoading] = useState(false)
 
   const act = async (fn: () => Promise<unknown>) => {
@@ -36,6 +37,16 @@ export default function ServiceCard({ service, onRefresh }: Props) {
           </span>
         )}
       </div>
+
+      {checks?.map(check => (
+        <div key={check.scope} className="text-xs space-y-1">
+          <strong>{check.scope} · <span className={
+            check.state === 'UP' ? 'text-emerald-600' :
+            check.state === 'DOWN' ? 'text-red-500' : 'text-amber-600'
+          }>{check.state}</span></strong> · {check.reason}
+          <p className="text-gray-500">Checked {new Date(check.checkedAt).toLocaleString()}</p>
+        </div>
+      ))}
 
       <div className="grid grid-cols-2 gap-2 text-xs text-gray-500">
         {service.pid && <span>PID: {service.pid}</span>}

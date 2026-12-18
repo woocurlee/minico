@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { servicesApi } from '../api/services'
+import { servicesApi, type HealthResult } from '../api/services'
 import { systemApi } from '../api/metrics'
 import type { ManagedService, SystemStats } from '../types'
 import ServiceCard from '../components/ServiceCard'
@@ -13,18 +13,25 @@ function fmtBytes(b: number) {
 
 export default function Dashboard() {
   const [services, setServices] = useState<ManagedService[]>([])
+  const [checks, setChecks] = useState<HealthResult[]>([])
   const [stats, setStats] = useState<SystemStats | null>(null)
 
   const load = async () => {
-    const [svcs, sys] = await Promise.allSettled([
+    const [svcs, sys, health] = await Promise.allSettled([
       servicesApi.list(),
       systemApi.stats(),
+      servicesApi.monitoring(),
     ])
     if (svcs.status === 'fulfilled') setServices(svcs.value)
+    if (health.status === 'fulfilled') setChecks(health.value)
     if (sys.status === 'fulfilled') setStats(sys.value)
   }
 
-  useEffect(() => { load() }, [])
+  useEffect(() => {
+    load()
+    const timer = window.setInterval(load, 30000)
+    return () => window.clearInterval(timer)
+  }, [])
 
   const running = services.filter(s => s.status === 'RUNNING').length
   const errors  = services.filter(s => s.status === 'ERROR').length
@@ -112,7 +119,7 @@ export default function Dashboard() {
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
             {services.map(svc => (
-              <ServiceCard key={svc.id} service={svc} onRefresh={load} />
+              <ServiceCard key={svc.id} service={svc} checks={checks.filter(c => c.serviceId === svc.id)} onRefresh={load} />
             ))}
           </div>
         )}

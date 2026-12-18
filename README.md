@@ -20,7 +20,7 @@ Self-hosted management dashboard for services running on a Mac Mini.
 - **CI/CD deployment** — git pull → gradle build → restart with real-time output stream
 - **Rollback** — one-click revert to any previous successful JAR
 - **Request metrics** — per-minute aggregation, time-series charts (1h/24h/7d)
-- **Health checks** — HTTP or PID-based, Slack webhook alerts on down
+- **Health checks** — HTTP or PID-based, Slack outage and recovery alerts
 - **System stats** — CPU, memory, JVM heap, disk, active TCP ports
 
 ## Quick start
@@ -61,7 +61,8 @@ minico:
   log-retention-days: 30    # auto-delete old rolled logs
   service-whitelist-enabled: true
   health-check:
-    interval-seconds: 30
+    interval-seconds: 600
+    public-urls: {}         # service name to verified HTTPS health URL
   slack:
     enabled: true
     webhook-url: https://hooks.slack.com/services/XXX/YYY/ZZZ
@@ -124,3 +125,17 @@ Or include `RequestMetricsFilter` in your service pointing at minico's URL.
 - Only services with `whitelisted=true` can be deployed via the CI/CD button
 - Deployment commands run in the service's configured `workingDir`
 - No authentication by default — run behind a VPN or add Spring Security
+
+## Monitoring
+
+Local probes use the registered health URL or fall back to the PID.
+Routes ending in `/health` require HTTP 200 and JSON status UP. Redirects fail.
+The dashboard reads `GET /api/services/monitoring`. Each endpoint has independent
+SQLite state. The first failure triggers a retry after 30 seconds. A confirmed
+outage and its recovery each trigger one notification attempt. Duration starts
+at the first failure.
+
+Set `MINICO_SLACK_ENABLED=true` and `MINICO_SLACK_WEBHOOKFILE` in the service
+environment and restart Minico. The file should be owner-readable only (0600).
+Minico reads it at send time, taking precedence over `MINICO_SLACK_WEBHOOKURL`. Keep webhook values outside the repository
+and packaged resources. Acceptance requires HTTP 200 and an `ok` body.

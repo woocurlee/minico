@@ -52,3 +52,10 @@ CREATE INDEX IF NOT EXISTS idx_metrics_service_time
 
 CREATE INDEX IF NOT EXISTS idx_deploy_service
     ON deployment_history(service_id, started_at);
+
+CREATE TABLE IF NOT EXISTS health_results (
+    service_id INTEGER NOT NULL,
+    scope TEXT NOT NULL,
+    result TEXT NOT NULL,
+    PRIMARY KEY(service_id, scope)
+);
