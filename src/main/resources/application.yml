@@ -17,7 +17,7 @@ minico:
   log-dir: ./logs
   service-whitelist-enabled: true
   health-check:
-    interval-seconds: 30
+    interval-seconds: 600
   log-retention-days: 30
   self-deployment:
     working-dir: .

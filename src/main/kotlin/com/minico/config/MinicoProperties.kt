@@ -15,12 +15,14 @@ class MinicoProperties {
     var selfDeployment: SelfDeploymentProps = SelfDeploymentProps()
 
     class HealthCheckProps {
-        var intervalSeconds: Long = 30
+        var intervalSeconds: Long = 600
+        var publicUrls: Map<String, String> = emptyMap()
     }
 
     class SlackProps {
         var enabled: Boolean = false
         var webhookUrl: String = ""
+        var webhookFile: String = ""
     }
 
     class SelfDeploymentProps {

@@ -1,7 +1,16 @@
 import { api } from './client'
 import type { ManagedService } from '../types'
 
+export interface HealthResult {
+  serviceId: number
+  scope: string
+  state: string
+  checkedAt: number
+  reason: string
+}
+
 export const servicesApi = {
+  monitoring: () => api.get<HealthResult[]>('/services/monitoring'),
   list: () => api.get<ManagedService[]>('/services'),
   get:  (id: number) => api.get<ManagedService>(`/services/${id}`),
   create: (body: Partial<ManagedService>) => api.post<ManagedService>('/services', body),

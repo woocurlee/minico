@@ -17,6 +17,9 @@ class ServiceController(
     @GetMapping
     fun list() = svcService.listAll()
 
+    @GetMapping("/monitoring")
+    fun monitoring() = healthCheckService.results()
+
     @GetMapping("/{id}")
     fun get(@PathVariable id: Long) = svcService.getById(id)
 

@@ -70,7 +70,8 @@ class ServiceManagementService(
 
         // Fork via bash and immediately exit the shell so the service process is
         // reparented to launchd — completely decoupled from minico's JVM lifecycle.
-        val shellCmd = "nohup ${svc.startCommand} >> \"$logFile\" 2>&1 & echo \$!"
+        val command = svc.jarPath?.let { svc.startCommand.replace("{jar_path}", it) } ?: svc.startCommand
+        val shellCmd = "nohup $command >> \"$logFile\" 2>&1 & echo \$!"
         val pb = ProcessBuilder("/bin/bash", "-c", shellCmd)
             .directory(File(svc.workingDir))
 
