@@ -1,10 +1,16 @@
+import { currentCsrfToken, loadSession, sessionExpired } from '../auth/session'
+
 const BASE = '/api'
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${BASE}${path}`, {
-    headers: { 'Content-Type': 'application/json', ...init?.headers },
+  const send = () => fetch(`${BASE}${path}`, {
     ...init,
+    headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': currentCsrfToken(), ...init?.headers },
   })
+  let res = await send()
+  // A new login in another tab replaces the CSRF token. A 403 means nothing was executed.
+  if (res.status === 403 && await loadSession()) res = await send()
+  if (res.status === 401) sessionExpired()
   if (!res.ok) {
     const text = await res.text().catch(() => res.statusText)
     throw new Error(`${res.status}: ${text}`)

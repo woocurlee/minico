@@ -9,8 +9,20 @@ spring:
 
 server:
   port: 9090
+  # Client addresses come from the socket only, never from X-Forwarded-For.
+  forward-headers-strategy: none
   servlet:
     context-path: /
+    session:
+      tracking-modes: cookie
+      cookie:
+        # Cookies are shared by every port of a host, so the name must not clash with JSESSIONID.
+        name: MINICO_SESSION
+        http-only: true
+        same-site: strict
+        # minico is served over plain HTTP, inside Tailscale's encryption or on loopback.
+        # Browsers drop Secure cookies there, which would make login impossible.
+        secure: false
 
 minico:
   data-dir: ./data
@@ -19,6 +31,14 @@ minico:
   health-check:
     interval-seconds: 600
   log-retention-days: 30
+  auth:
+    # Both files must be owned by this user with mode 0600. They are read on every use, so changes
+    # need no restart. Create them with scripts/minico-auth.sh.
+    password-file: ${user.home}/.config/minico/ui-password.bcrypt
+    bot-token-file: ${user.home}/.config/minico/bot-token
+    bot-service-ids: [1]      # services the bot token may deploy (1: bookview)
+    session-idle: 2h
+    session-max: 24h
   self-deployment:
     working-dir: .
     branch: main

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { servicesApi } from '../api/services'
 import { deploymentsApi } from '../api/deployments'
+import { openEventSource } from '../auth/session'
 import type { DeploymentHistory, ManagedService } from '../types'
 import { DeployBadge } from '../components/StatusBadge'
 import { Rocket, RotateCcw, RefreshCw } from 'lucide-react'
@@ -43,7 +44,7 @@ export default function DeploymentsPage() {
     setStreamLogs([])
     setDeploying(true)
     autoScroll.current = true
-    const es = new EventSource(url)
+    const es = openEventSource(url)
     es.addEventListener('log',   e => setStreamLogs(p => [...p, (e as MessageEvent).data as string]))
     es.addEventListener('info',  e => setStreamLogs(p => [...p, `ℹ️  ${(e as MessageEvent).data as string}`]))
     es.addEventListener('error', e => { const d = (e as MessageEvent).data; if (d) setStreamLogs(p => [...p, `❌ ${d}`]) })
@@ -126,7 +127,7 @@ export default function DeploymentsPage() {
       )}
 
       {/* History */}
-      <div className="card overflow-hidden p-0">
+      <div className="card overflow-x-auto p-0">
         <div className="px-4 py-3 border-b border-gray-200 dark:border-gray-800">
           <h2 className="text-sm font-medium text-gray-500 dark:text-gray-400">Deployment history</h2>
         </div>

@@ -15,5 +15,7 @@ export default defineConfig({
   build: {
     outDir: '../src/main/resources/static',
     emptyOutDir: true,
+    // The entry in assets/ is the public login page. Lazy chunks go to app/, which needs a login.
+    rollupOptions: { output: { chunkFileNames: 'app/[name]-[hash].js' } },
   },
 })
