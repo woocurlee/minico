@@ -4,6 +4,7 @@ import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.minico.config.MinicoProperties
 import com.minico.config.SchemaMigrationRunner
 import com.minico.domain.*
+import com.minico.repository.DeploymentRepository
 import com.minico.repository.ManagedServiceRepository
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.BeforeEach
@@ -252,7 +253,7 @@ class ServiceJobsTest {
         ServerSocket(0, 5, InetAddress.getByName("127.0.0.1")).use { socket ->
             val svc = service(port = socket.localPort)
             val error = assertThrows<IllegalStateException> { services.requireReleasable(svc.id) }
-            assertTrue("Port ${socket.localPort} is in use by PID ${ProcessHandle.current().pid()}" in error.message!!, error.message)
+            assertTrue("포트 ${socket.localPort}을(를) 다른 프로세스가 사용 중입니다: PID ${ProcessHandle.current().pid()}" in error.message!!, error.message)
         }
     }
 
@@ -329,5 +330,20 @@ class ServiceJobsTest {
         assertEquals(ProcessManager.NOHUP, svc.processManager)
         assertNull(svc.hold)
         assertNull(svc.switchingTo)
+    }
+
+    @Test
+    fun olderDeploymentHistoryStaysReadable() {
+        val source = DriverManagerDataSource("jdbc:sqlite:${root.resolve("old")}")
+        val old = JdbcTemplate(source)
+        ResourceDatabasePopulator(ClassPathResource("schema.sql")).execute(source)
+        old.execute("ALTER TABLE deployment_history DROP COLUMN stage")
+        old.update("INSERT INTO managed_services(name,display_name,working_dir,start_command) VALUES('a','A','.','x')")
+        for (status in listOf("SUCCESS", "FAILED", "ROLLED_BACK"))
+            old.update("INSERT INTO deployment_history(service_id,status,error_message) VALUES(1,?,'old reason')", status)
+        repeat(2) { SchemaMigrationRunner(old).migrate() }
+        val rows = DeploymentRepository(old).findByServiceId(1)
+        assertEquals(listOf("ROLLED_BACK", "FAILED", "SUCCESS"), rows.map { it.status.name })
+        assertTrue(rows.all { it.stage == null && it.errorMessage == "old reason" })
     }
 }

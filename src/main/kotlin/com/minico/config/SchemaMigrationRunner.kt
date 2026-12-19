@@ -14,16 +14,20 @@ class SchemaMigrationRunner(private val jdbc: JdbcTemplate) {
 
     @PostConstruct
     fun migrate() {
-        val columns = jdbc.queryForList("PRAGMA table_info(managed_services)")
-            .map { it["name"] as String }
-        for ((name, type) in listOf(
+        addMissing("managed_services",
             "build_tool" to "TEXT DEFAULT 'GRADLE'",
             "process_manager" to "TEXT DEFAULT 'NOHUP'",
             "hold" to "TEXT",
             "switching_to" to "TEXT",
-        )) if (name !in columns) {
-            log.info("Migrating managed_services: adding {} column", name)
-            jdbc.execute("ALTER TABLE managed_services ADD COLUMN $name $type")
+        )
+        addMissing("deployment_history", "stage" to "TEXT")
+    }
+
+    private fun addMissing(table: String, vararg columns: Pair<String, String>) {
+        val existing = jdbc.queryForList("PRAGMA table_info($table)").map { it["name"] as String }
+        for ((name, type) in columns) if (existing.isNotEmpty() && name !in existing) {
+            log.info("Migrating {}: adding {} column", table, name)
+            jdbc.execute("ALTER TABLE $table ADD COLUMN $name $type")
         }
     }
 }

@@ -174,7 +174,7 @@ export default function ServicesPage() {
                 {field('gitRepo', 'Git 저장소 URL')}
                 {field('branch', '브랜치')}
               </div>
-              {field('healthCheckUrl', '헬스체크 URL')}
+              {field('healthCheckUrl', '헬스체크 URL (비우면 배포 시 프로세스 유지 여부만 확인)')}
               {field('envFile', '.env 파일 경로')}
               <div className="flex gap-4">
                 <label className="flex items-center gap-2 text-sm">

@@ -12,6 +12,7 @@ class MinicoProperties {
     var serviceWhitelistEnabled: Boolean = true
     var logRetentionDays: Int = 30
     var healthCheck: HealthCheckProps = HealthCheckProps()
+    var deployment: DeploymentProps = DeploymentProps()
     var launchd: LaunchdProps = LaunchdProps()
     var slack: SlackProps = SlackProps()
     var email: EmailProps = EmailProps()
@@ -39,8 +40,17 @@ class MinicoProperties {
     }
 
     class HealthCheckProps {
-        var intervalSeconds: Long = 600
+        var intervalSeconds: Long = 60
+        /** A failure alerts only if the endpoint still fails this much later. */
+        var confirmAfter: Duration = Duration.ofSeconds(30)
         var publicUrls: Map<String, String> = emptyMap()
+    }
+
+    class DeploymentProps {
+        /** Time for a started process to pass its health check; applies again to the restored version. */
+        var healthTimeout: Duration = Duration.ofMinutes(2)
+        /** Without a health URL, the process must stay up this long instead. */
+        var minUptime: Duration = Duration.ofSeconds(10)
     }
 
     class SlackProps {

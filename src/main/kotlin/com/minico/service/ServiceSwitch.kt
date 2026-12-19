@@ -20,7 +20,7 @@ import org.springframework.stereotype.Service
 class ServiceSwitch(
     private val serviceRepo: ManagedServiceRepository,
     private val services: ServiceManagementService,
-    private val health: HealthCheckService,
+    private val verification: StartVerification,
     private val jobs: ServiceJobs,
     private val props: MinicoProperties,
 ) {
@@ -41,7 +41,7 @@ class ServiceSwitch(
         val origin = svc.processManager
         if (svc.switchingTo == null) {
             if (origin == target) return@exclusively services.getById(id)
-            check(svc.enabled || !services.isProcessAlive(id)) { "Stop the disabled service '${svc.name}' first" }
+            check(svc.enabled || !services.isProcessAlive(id)) { "비활성화된 '${svc.name}' 서비스를 먼저 중지하세요" }
             if (svc.enabled) services.requireNoForeignListener(svc)
         }
         // A service that is stopped or disabled only changes its setting.
@@ -62,7 +62,7 @@ class ServiceSwitch(
             if (target == origin) {
                 // Cancelling an interrupted switch: whatever runs now does so under its recorded manager.
                 serviceRepo.finishSwitch(id, origin)
-                throw IllegalStateException("'${svc.name}' is not healthy with $origin: ${failure.message}", failure)
+                throw IllegalStateException("$origin 방식으로 시작한 '${svc.name}'이(가) 정상이 아닙니다: ${failure.message}", failure)
             }
             fallBack(svc, origin, failure)
         }
@@ -72,15 +72,7 @@ class ServiceSwitch(
     private fun startVerified(svc: ManagedService, manager: ProcessManager) {
         val started = svc.copy(processManager = manager)
         val pid = services.startProcess(started)
-        fun running() = if (manager == ProcessManager.LAUNCHD) jobs.find(svc).let { it?.pid == pid && it.runs == 1 }
-            else Processes.isAlive(pid)
-        val since = System.nanoTime()
-        val healthy = waitUntil(props.launchd.switchTimeout.toMillis()) {
-            check(running()) { "The process ended during the health check — check logs" }
-            // Without a health URL, staying up for ten seconds is all there is to verify.
-            if (svc.healthCheckUrl.isNullOrBlank()) System.nanoTime() - since > 10_000_000_000 else health.isHealthy(svc)
-        }
-        check(healthy) { "Not healthy within ${props.launchd.switchTimeout.seconds} seconds" }
+        verification.await(started, pid, props.launchd.switchTimeout)
         serviceRepo.finishSwitch(svc.id, manager)
     }
 
@@ -92,10 +84,10 @@ class ServiceSwitch(
             services.startProcess(svc.copy(processManager = origin))
         } catch (e: Exception) {
             failure.addSuppressed(e)
-            throw IllegalStateException("Switch failed (${failure.message}) and '${svc.name}' did not start " +
-                "with $origin either (${e.message}). It is down", failure)
+            throw IllegalStateException("전환에 실패했고(${failure.message}) 기존 방식 ${origin}(으)로도 시작하지 못했습니다(${e.message}). " +
+                "'${svc.name}' 서비스가 중단된 상태입니다", failure)
         }
-        throw IllegalStateException("Switch failed, '${svc.name}' runs with $origin again: ${failure.message}", failure)
+        throw IllegalStateException("전환에 실패해 '${svc.name}'을(를) 기존 방식 ${origin}(으)로 다시 시작했습니다: ${failure.message}", failure)
     }
 
     private fun stopBoth(svc: ManagedService) {

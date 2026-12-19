@@ -27,8 +27,8 @@ class ServiceJobs(private val props: MinicoProperties, private val launchctl: La
     /** Everything that can be checked while the service still runs. */
     fun validate(svc: ManagedService) {
         require(NAME.matches(svc.name)) { "'${svc.name}' cannot be used in a launchd label" }
-        require(File(svc.workingDir).isDirectory) { "Working directory ${svc.workingDir} does not exist" }
-        svc.envFile?.takeIf { it.isNotBlank() }?.let { require(File(it).canRead()) { "Env file $it is not readable" } }
+        require(File(svc.workingDir).isDirectory) { "작업 디렉터리가 없습니다: ${svc.workingDir}" }
+        svc.envFile?.takeIf { it.isNotBlank() }?.let { require(File(it).canRead()) { "env 파일을 읽을 수 없습니다: $it" } }
         check(File(PERL).canExecute()) { "$PERL is missing" }
         render(svc)
     }
@@ -44,7 +44,7 @@ class ServiceJobs(private val props: MinicoProperties, private val launchctl: La
             var job: JobState? = null
             waitUntil(2000) { job = find(svc); job.let { it == null || it.runs > 1 || it.lastExit != null } }
             return checkNotNull(job?.takeIf { it.pid != null && it.runs == 1 && it.lastExit == null }) {
-                "Service '${svc.name}' exited immediately after start (${job?.lastExit ?: "not loaded"}) — check logs"
+                "프로세스가 시작 직후 종료되었습니다 (${job?.lastExit ?: "not loaded"}). 서비스 로그를 확인하세요"
             }
         } catch (e: Exception) {
             runCatching { stop(svc) }.onFailure { e.addSuppressed(it) }
@@ -60,7 +60,7 @@ class ServiceJobs(private val props: MinicoProperties, private val launchctl: La
         val processes = job.pid?.let(Processes::tree).orEmpty()
         launchctl.bootout(label(svc))
         val limit = (props.launchd.exitTimeout.seconds + 10) * 1000
-        check(waitUntil(limit) { find(svc) == null }) { "launchd did not stop ${label(svc)}" }
+        check(waitUntil(limit) { find(svc) == null }) { "launchd가 ${label(svc)} 작업을 종료하지 못했습니다" }
         // launchd ends the process group. A child that left the group has to be ended here.
         processes.filter { it.isAlive }.takeIf { it.isNotEmpty() }?.let { Processes.terminate(it, 5) }
     }

@@ -1,5 +1,7 @@
 export type ServiceStatus = 'RUNNING' | 'STOPPED' | 'UNKNOWN' | 'STARTING' | 'ERROR'
 export type DeploymentStatus = 'PENDING' | 'RUNNING' | 'SUCCESS' | 'FAILED' | 'ROLLED_BACK'
+/** What became of the service after a failed release. Missing for older rows. */
+export type ReleaseStage = 'PREPARING' | 'REPLACING' | 'KEPT' | 'RESTORED' | 'STOPPED' | 'DOWN'
 export type BuildTool = 'GRADLE' | 'NPM'
 export type ProcessManager = 'NOHUP' | 'LAUNCHD'
 
@@ -40,6 +42,7 @@ export interface DeploymentHistory {
   errorMessage?: string
   previousJarPath?: string
   jarPath?: string
+  stage?: ReleaseStage | null
 }
 
 export interface RequestMetric {

@@ -62,6 +62,7 @@ class MinicoRestartTest {
             "minico.releases-dir" to root.resolve("releases"), "minico.launchd.label-prefix" to fixture.prefix,
             "minico.launchd.agents-dir" to root.resolve("agents"), "minico.launchd.restart-throttle" to "1s",
             "minico.auth.password-file" to private("password", BCryptPasswordEncoder(10).encode("throwaway password")),
+            "minico.deployment.health-timeout" to "20s",
             "minico.auth.bot-token-file" to root.resolve("no-token"), "minico.slack.enabled" to false, "minico.email.enabled" to false)
         val args = listOf(System.getProperty("java.home") + "/bin/java", "-cp", System.getProperty("java.class.path"),
             "com.minico.MinicoApplicationKt") + options.map { "--${it.key}=${it.value}" }
@@ -134,5 +135,57 @@ class MinicoRestartTest {
             awaitRunning(i, target)
         }
         assertEquals(setOf(label, fixture.prefix + "old"), fixture.labels().toSet())
+    }
+
+    /** Killed while a release checks the new version, and while one builds. Both run methods. */
+    @Test
+    fun interruptedReleasesAreRestored() {
+        startMinico()
+        val apps = listOf(fixture.App(BuildTool.GRADLE, "java"), fixture.App(BuildTool.NPM, "node"))
+        val ids = apps.map { ok("POST", "/api/services", json.writeValueAsString(it.service()))["id"].asLong() }
+        for (id in ids) ok("POST", "/api/services/$id/start")
+        ok("POST", "/api/services/${ids[1]}/process-manager?target=LAUNCHD")
+        fun deploy(i: Int, version: String): Long {
+            apps[i].version(version)
+            val release = ok("POST", "/api/deployments/${ids[i]}/trigger")["deploymentId"].asLong()
+            val request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:$port/api/deployments/${ids[i]}/stream/$release?_csrf=$csrf"))
+                .header("Cookie", cookie).build()
+            client.sendAsync(request, BodyHandlers.discarding())
+            return release
+        }
+        fun result(i: Int, release: Long): JsonNode {
+            fun row() = ok("GET", "/api/deployments/${ids[i]}/history").single { it["id"].asLong() == release }
+            assertTrue(waitUntil(60_000, every = 500) { row()["status"].asText() != "RUNNING" }, "${row()}")
+            return row()
+        }
+        fun pid(i: Int) = ok("GET", "/api/services/${ids[i]}")["pid"].asLong()
+
+        val sick = apps.indices.map { i -> deploy(i, "sick") }
+        assertTrue(waitUntil(60_000) { apps.all { app -> app.work.resolve("starts").readLines().last().toLong().let { listOf(it) == app.copies() } &&
+            app.response() == null && fixture.root.resolve("logs/${app.name}/${app.name}.log").readText().trim().endsWith("started sick") } })
+        killMinico()
+        for (i in apps.indices) {
+            val row = result(i, sick[i])
+            assertEquals("FAILED" to "RESTORED", row["status"].asText() to row["stage"].asText(), "$row")
+            assertTrue("minico가 종료되었습니다" in row["errorMessage"].asText())
+            apps[i].awaitVersion("A", pid(i))
+            assertEquals(listOf(pid(i)), apps[i].copies())
+        }
+
+        // Killed during a build, the separate service does not notice.
+        val before = pid(1)
+        val gate = apps[1].work.resolve("gate").apply { createNewFile() }
+        val building = deploy(1, "B")
+        assertTrue(waitUntil(30_000) { apps[1].work.resolve("waiting").exists() })
+        killMinico()
+        assertEquals("KEPT", result(1, building)["stage"].asText())
+        assertEquals(before, pid(1))
+        gate.delete()
+
+        // Nothing is left that blocks the next release.
+        for (i in apps.indices) {
+            assertEquals("SUCCESS", result(i, deploy(i, "B"))["status"].asText())
+            apps[i].awaitVersion("B", pid(i))
+        }
     }
 }
