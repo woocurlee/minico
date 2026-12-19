@@ -61,8 +61,9 @@ class LaunchdIntegrationTest {
         services = ServiceManagementService(repo, props, jobs)
         alerts = MonitoringAlerts(MonitoringSlack(props, json), MonitoringEmail(props))
         val health = HealthCheckService(repo, props, jdbc, json, timer, alerts, services)
-        switcher = ServiceSwitch(repo, services, health, jobs, props)
-        deployer = DeploymentService(repo, history, services, props)
+        val verification = StartVerification(health, jobs, props)
+        switcher = ServiceSwitch(repo, services, verification, jobs, props)
+        deployer = DeploymentService(repo, history, services, verification, health, props)
         monitor = CrashLoopMonitor(repo, services, jobs, alerts, props)
     }
 
@@ -276,12 +277,12 @@ class LaunchdIntegrationTest {
         app.mode.writeText("sick")
         props.launchd.switchTimeout = java.time.Duration.ofSeconds(3)
         var error = assertThrows<IllegalStateException> { switcher.switch(id, ProcessManager.LAUNCHD) }
-        assertTrue("runs with NOHUP again: Not healthy" in error.message!!, error.message)
+        assertTrue("기존 방식 NOHUP(으)로 다시 시작했습니다: 3초 안에 정상 응답을 확인하지 못했습니다 (마지막 결과: HTTP 503)" in error.message!!, error.message)
         app.mode.writeText("ok")
         assertRuns(ProcessManager.NOHUP)
         app.mode.writeText("crash")
         error = assertThrows<IllegalStateException> { switcher.switch(id, ProcessManager.LAUNCHD) }
-        assertTrue("It is down" in error.message!!, error.message)
+        assertTrue("서비스가 중단된 상태입니다" in error.message!!, error.message)
         assertTrue(app.copies().isEmpty() && fixture.labels().isEmpty())
         app.mode.writeText("ok")
         services.start(id)

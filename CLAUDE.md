@@ -117,7 +117,11 @@ minico:
   releasesDir: ./releases                 # 롤백용 JAR 백업
   service-whitelist-enabled: true         # true면 whitelisted=false 서비스는 배포 불가
   health-check:
-    interval-seconds: 30                  # 헬스체크 주기
+    interval-seconds: 60                  # 헬스체크 주기 (이전 점검이 끝난 뒤부터)
+    confirm-after: 30s                    # 실패가 이 시간 뒤에도 계속되면 알림
+  deployment:
+    health-timeout: 2m                    # 새 버전(및 복원한 버전)이 헬스체크를 통과해야 하는 시간
+    min-uptime: 10s                       # 헬스체크 URL이 없는 서비스의 성공 기준
   log-retention-days: 30                  # 오래된 로그 자동 삭제 주기
   slack:
     enabled: false                        # Slack 알림 on/off
@@ -284,15 +288,19 @@ POST /api/metrics/ingest?service={서비스명}&status={HTTP_STATUS}&latency={ms
 - `buildTool` 필드로 서비스별 파이프라인 분기 (`ManagedService.buildTool`, `DeploymentService`)
 - 배포·롤아웃·롤백·시작·중지는 서비스별로 동시에 하나만 실행된다
 - 배포 전 이전 산출물(JAR 또는 `.next` 빌드 디렉토리)을 `releases/` 에 자동 백업
-- 배포 이력 최근 20건 조회 (`/deployments/{serviceId}/history`)
-- 이력 테이블에서 이전 배포 건에 대해 롤백 버튼 노출
+- 배포·롤아웃·롤백은 **방금 시작한 프로세스가** 헬스체크를 통과해야 성공이다 (`StartVerification`). 실패하면 이전 버전으로 자동 복원한다
+- 실패의 결과는 `deployment_history.stage`에 남는다 (`KEPT` 중단 없음, `RESTORED` 복원됨, `STOPPED` 원래 중지 상태, `DOWN` 복원 실패·알림)
+- 배포 중 minico가 죽으면 다음 시작 때 이전 파일을 되돌리고 결과를 기록한다 (`DeploymentService.restoreInterrupted`)
+- NPM 서비스의 "이전 버전"은 `.next`, `node_modules`, Git 커밋이다. DB와 env 파일은 되돌리지 않는다. 자세한 내용은 `docs/deployments.md`
+- 배포 이력 최근 20건 조회 (`/deployments/{serviceId}/history`). 롤백은 보관된 직전 버전 하나만 가능하다
 
 ### 헬스체크
 
-- 30초 주기로 모든 enabled 서비스 체크 (스케줄러)
-- HTTP 헬스체크 URL이 있으면 GET 요청 후 200-399 확인
+- 60초 주기로 모든 enabled 서비스 체크 (스케줄러, 점검끼리 겹치지 않음)
+- HTTP 헬스체크 URL이 있으면 GET 요청 후 2xx 확인 (`/health`로 끝나면 200과 `status: UP`)
 - URL이 없으면 PID 생존 여부(`ProcessHandle.isAlive`) 확인
-- 중지한 서비스는 검사하지 않고, 시작·배포 후 2분 동안의 실패는 알리지 않는다
+- 첫 실패 30초 뒤에 다시 확인해 계속 실패할 때만 알린다 (감지까지 최대 약 95초)
+- 중지한 서비스는 검사하지 않고, 배포·전환 중과 시작 후 2분 동안의 실패는 알리지 않는다
 - RUNNING → 비정상 전환 및 복구 시 Slack 웹훅·이메일 알림 (각각 설정 시, 채널별 독립 전송)
 
 ### 메트릭 (`/metrics`)

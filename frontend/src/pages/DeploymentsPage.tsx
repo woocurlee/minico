@@ -17,6 +17,7 @@ export default function DeploymentsPage() {
   const [history, setHistory]       = useState<DeploymentHistory[]>([])
   const [deploying, setDeploying]   = useState(false)
   const [streamLogs, setStreamLogs] = useState<string[]>([])
+  const [error, setError] = useState('')
   const esRef      = useRef<EventSource | null>(null)
   const logBoxRef  = useRef<HTMLDivElement>(null)
   const autoScroll = useRef(true)
@@ -31,6 +32,14 @@ export default function DeploymentsPage() {
   useEffect(() => {
     if (selectedId) deploymentsApi.history(selectedId).then(setHistory)
   }, [selectedId])
+
+  // A release goes on without its stream, for example after a reload or while minico restarts.
+  const unfinished = !deploying && history.some(dep => dep.status === 'RUNNING')
+  useEffect(() => {
+    if (!selectedId || !unfinished) return
+    const timer = window.setInterval(() => deploymentsApi.history(selectedId).then(setHistory, () => undefined), 5000)
+    return () => window.clearInterval(timer)
+  }, [selectedId, unfinished])
 
   useEffect(() => {
     const logBox = logBoxRef.current
@@ -53,24 +62,27 @@ export default function DeploymentsPage() {
     esRef.current = es
   }
 
-  const deploy = async () => {
+  const release = async (request: (id: number) => Promise<{ deploymentId: number }>, url: (id: number, deploymentId: number) => string) => {
     if (!selectedId) return
-    const { deploymentId } = await deploymentsApi.trigger(selectedId)
-    openStream(deploymentsApi.streamUrl(selectedId, deploymentId))
+    setError('')
+    try {
+      const { deploymentId } = await request(selectedId)
+      openStream(url(selectedId, deploymentId))
+    } catch (e) {
+      setError((e as Error).message)
+    }
   }
 
-  const rollout = async () => {
-    if (!selectedId) return
+  const deploy = () => release(deploymentsApi.trigger, deploymentsApi.streamUrl)
+
+  const rollout = () => {
     if (!confirm('현재 버전으로 재시작하시겠습니까? (git pull / 빌드 없음)')) return
-    const { deploymentId } = await deploymentsApi.rollout(selectedId)
-    openStream(deploymentsApi.rolloutStreamUrl(selectedId, deploymentId))
+    release(deploymentsApi.rollout, deploymentsApi.rolloutStreamUrl)
   }
 
-  const rollback = async (_dep: DeploymentHistory) => {
-    if (!selectedId) return
-    if (!confirm(`이전 버전으로 롤백하시겠습니까?`)) return
-    const { deploymentId } = await deploymentsApi.rollback(selectedId)
-    openStream(deploymentsApi.rollbackStreamUrl(selectedId, deploymentId))
+  const rollback = () => {
+    if (!confirm('마지막 배포 직전의 버전으로 되돌리시겠습니까? 데이터베이스와 env 파일은 되돌리지 않습니다.')) return
+    release(deploymentsApi.rollback, deploymentsApi.rollbackStreamUrl)
   }
 
   const selected = services.find(s => s.id === selectedId)
@@ -102,7 +114,27 @@ export default function DeploymentsPage() {
         >
           <RefreshCw size={14} /> Rollout
         </button>
+        <button
+          onClick={rollback}
+          disabled={deploying || !selected?.whitelisted}
+          className="btn-ghost flex items-center gap-2 text-sm"
+          title="보관된 직전 버전으로 되돌리기"
+        >
+          <RotateCcw size={14} /> Rollback
+        </button>
       </div>
+
+      {selected && (
+        <p className="text-xs text-gray-500">
+          {selected.healthCheckUrl
+            ? '새로 시작한 프로세스가 헬스체크를 통과해야 성공입니다.'
+            : '헬스체크 URL이 없어 프로세스가 잠시 유지되는지만 확인합니다. 실제 응답은 확인하지 못합니다.'}
+          {' '}실패하면 이전 버전으로 자동 복원합니다. {selected.buildTool === 'NPM'
+            ? '복원 범위는 .next, node_modules, Git 소스입니다.'
+            : '복원 범위는 JAR 파일입니다.'} 데이터베이스와 env 파일은 되돌리지 않습니다.
+        </p>
+      )}
+      {error && <p role="alert" className="card text-sm text-red-500 break-words">{error}</p>}
 
       {/* Stream output */}
       {streamLogs.length > 0 && (
@@ -134,7 +166,7 @@ export default function DeploymentsPage() {
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b border-gray-200 dark:border-gray-800 text-gray-500">
-              {['#', 'Status', 'Commit', 'Started', 'Finished', 'Triggered by', ''].map(h => (
+              {['#', 'Status', 'Commit', 'Started', 'Finished', 'Triggered by', 'Result'].map(h => (
                 <th key={h} className="px-4 py-2 text-left text-xs uppercase font-medium">{h}</th>
               ))}
             </tr>
@@ -143,25 +175,12 @@ export default function DeploymentsPage() {
             {history.map(dep => (
               <tr key={dep.id} className="border-b border-gray-100 dark:border-gray-800/50 hover:bg-gray-50 dark:hover:bg-gray-800/30">
                 <td className="px-4 py-2 font-mono text-gray-500">#{dep.id}</td>
-                <td className="px-4 py-2"><DeployBadge status={dep.status} /></td>
+                <td className="px-4 py-2"><DeployBadge deployment={dep} /></td>
                 <td className="px-4 py-2 font-mono text-xs text-sky-500 dark:text-sky-400">{dep.commitHash ?? '—'}</td>
                 <td className="px-4 py-2 text-xs text-gray-500">{dep.startedAt ? toKst(dep.startedAt) : '—'}</td>
                 <td className="px-4 py-2 text-xs text-gray-500">{dep.finishedAt ? toKst(dep.finishedAt) : '—'}</td>
                 <td className="px-4 py-2 text-xs text-gray-500">{dep.triggeredBy}</td>
-                <td className="px-4 py-2">
-                  {dep.status === 'SUCCESS' && dep.jarPath && (
-                    <button
-                      onClick={() => rollback(dep)}
-                      className="btn-ghost p-1.5 text-xs flex items-center gap-1"
-                      title="Rollback to this version"
-                    >
-                      <RotateCcw size={12} /> Rollback
-                    </button>
-                  )}
-                  {dep.errorMessage && (
-                    <span className="text-xs text-red-500 dark:text-red-400" title={dep.errorMessage}>⚠ error</span>
-                  )}
-                </td>
+                <td className="px-4 py-2 text-xs text-gray-600 dark:text-gray-400 min-w-64 max-w-xl break-words">{dep.errorMessage}</td>
               </tr>
             ))}
           </tbody>

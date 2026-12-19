@@ -35,6 +35,7 @@ CREATE TABLE IF NOT EXISTS deployment_history (
     error_message    TEXT,
     previous_jar_path TEXT,
     jar_path         TEXT,
+    stage            TEXT,
     FOREIGN KEY (service_id) REFERENCES managed_services(id)
 );
 

@@ -31,7 +31,7 @@ deployment, not when minico restarts. This applies to both run methods.
 
 **Crash loops.** launchd restarts a dead job forever. Every 5 seconds minico compares launchd's start
 counter. After 5 unexpected exits within 10 minutes it stops the job, marks it on the Services page and sends
-one alert. Deliberate stops, releases and switches do not count, and failing health probes do not alert
+one alert. Deliberate stops, releases (including their health wait and restore) and switches do not count, and failing health probes do not alert
 during them or in the two minutes after a start. A probe may still send its usual DOWN alert if it confirms
 the outage before the loop is detected. The settings are under `minico.launchd`.
 
@@ -44,7 +44,8 @@ on is stopped after its next 5 exits.
 Use "전환" on the Services page, or `POST /api/services/{id}/process-manager?target=LAUNCHD|NOHUP`.
 
 minico checks the settings and the port, stops the old process, waits for the port, starts the service the
-other way and waits up to 2 minutes for its health check. If any of that fails, it starts the service with the
+other way and waits up to 2 minutes for its health check, with the same rules as a
+[release](deployments.md). If any of that fails, it starts the service with the
 previous method and shows the reason. Repeating a finished switch does nothing. If minico dies during a switch,
 it finishes it at its next start: it stops the service under both methods first, so there is never a second
 copy. Until then other operations on that service are refused.

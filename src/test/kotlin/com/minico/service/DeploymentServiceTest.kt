@@ -13,7 +13,10 @@ import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.jdbc.datasource.DriverManagerDataSource
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter
+import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler
+import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import java.io.File
+import java.time.Duration
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -31,8 +34,13 @@ class DeploymentServiceTest {
             releasesDir = root.resolve("releases").path
             logDir = root.resolve("logs").path
         }
-        val manager = ServiceManagementService(services, props)
-        val deployer = DeploymentService(services, history, manager, props)
+        props.deployment.minUptime = Duration.ofSeconds(1)
+        val json = jacksonObjectMapper()
+        val jobs = ServiceJobs(props, FakeLaunchctl())
+        val manager = ServiceManagementService(services, props, jobs)
+        val health = HealthCheckService(services, props, JdbcTemplate(source), json, ThreadPoolTaskScheduler(),
+            MonitoringAlerts(MonitoringSlack(props, json), MonitoringEmail(props)), manager)
+        val deployer = DeploymentService(services, history, manager, StartVerification(health, jobs, props), health, props)
         val work = root.resolve("work").apply { mkdir() }
         fun run(vararg args: String) {
             val process = ProcessBuilder(*args).directory(work).redirectErrorStream(true).start()

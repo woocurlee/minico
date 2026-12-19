@@ -4,6 +4,7 @@ import com.minico.repository.DeploymentRepository
 import com.minico.service.DeploymentService
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
+import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.*
 import org.springframework.web.server.ResponseStatusException
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter
@@ -74,6 +75,11 @@ class DeploymentController(
         deploymentService.streamRollback(deploymentId, emitter)
         return emitter
     }
+
+    /** For example no previous version to roll back to. */
+    @ExceptionHandler(IllegalStateException::class, IllegalArgumentException::class)
+    fun refused(e: RuntimeException): ResponseEntity<Map<String, String?>> =
+        ResponseEntity.status(HttpStatus.CONFLICT).body(mapOf("message" to e.message))
 
     /** Access is granted per service ID in the path, so the deployment has to match it. */
     private fun requireOwnedBy(serviceId: Long, deploymentId: Long) {

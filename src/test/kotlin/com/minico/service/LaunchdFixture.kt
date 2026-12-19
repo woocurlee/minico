@@ -35,11 +35,15 @@ class LaunchdFixture : AutoCloseable {
         launchd.restartThrottle = Duration.ofSeconds(1)
         launchd.exitTimeout = Duration.ofSeconds(10)
         launchd.switchTimeout = Duration.ofSeconds(20)
+        deployment.healthTimeout = Duration.ofSeconds(20)
+        deployment.minUptime = Duration.ofSeconds(1)
     }
 
     /**
      * A small HTTP server in Java or Node whose behaviour comes from files: `version` (built in), `mode`
-     * ("crash" exits at once, "sick" fails the health check) and the env file. It records its environment.
+     * ("crash" exits at once, "sick" fails the health check, "sick:B" only in version B) and the env file.
+     * Versions: "bad" exits at once, "dies" after 3 seconds without listening, "slow" listens after 3 seconds,
+     * "sick" fails the health check, "fail" does not build. It records its environment.
      */
     inner class App(val tool: BuildTool, val name: String = "fixture") {
         val work = root.resolve("work $name").apply { mkdir() }
@@ -60,8 +64,9 @@ class LaunchdFixture : AutoCloseable {
                     fs.writeFileSync('env.out', Object.keys(process.env).filter(k => /^fx/i.test(k)).sort().map(k => k + '=' + process.env[k] + '\n').join(''))
                     fs.appendFileSync('starts', process.pid + '\n')
                     console.log('started ' + v)
-                    require('http').createServer((q, r) => { r.statusCode = mode() === 'sick' ? 503 : 200; r.end(JSON.stringify({status: 'UP', version: v, pid: process.pid})) })
-                        .listen(+process.env.APP_PORT, '127.0.0.1')
+                    if (v === 'dies') setTimeout(() => process.exit(3), 3000)
+                    else setTimeout(() => require('http').createServer((q, r) => { r.statusCode = v === 'sick' || ['sick', 'sick:' + v].includes(mode()) ? 503 : 200; r.end(JSON.stringify({status: 'UP', version: v, pid: process.pid})) })
+                        .listen(+process.env.APP_PORT, '127.0.0.1'), v === 'slow' ? 3000 : 0)
                     process.on('SIGTERM', () => setTimeout(() => { fs.appendFileSync('graceful', process.pid + '\n'); process.exit(0) }, 300))
                 """.trimIndent())
                 work.resolve("build.sh").writeText("""
@@ -85,11 +90,13 @@ class LaunchdFixture : AutoCloseable {
                             Files.write(Path.of("env.out"), env.toString().getBytes("UTF-8"));
                             append("starts");
                             System.out.println("started " + v);
+                            if (v.equals("dies") || v.equals("slow")) Thread.sleep(3000);
+                            if (v.equals("dies")) System.exit(3);
                             HttpServer s = HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", Integer.parseInt(System.getenv("APP_PORT"))), 0);
                             s.createContext("/", x -> {
                                 try {
                                     byte[] b = ("{\"status\":\"UP\",\"version\":\"" + v + "\",\"pid\":" + ProcessHandle.current().pid() + "}").getBytes();
-                                    x.sendResponseHeaders(mode().equals("sick") ? 503 : 200, b.length);
+                                    x.sendResponseHeaders(v.equals("sick") || mode().equals("sick") || mode().equals("sick:" + v) ? 503 : 200, b.length);
                                     x.getResponseBody().write(b); x.close();
                                 } catch (Exception e) { throw new RuntimeException(e); }
                             });

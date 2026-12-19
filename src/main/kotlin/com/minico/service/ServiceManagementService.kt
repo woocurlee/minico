@@ -25,6 +25,7 @@ class ServiceManagementService(
     private val log = LoggerFactory.getLogger(javaClass)
     private val locks = ConcurrentHashMap<Long, ReentrantLock>()
     private val quietUntil = ConcurrentHashMap<Long, Long>()
+    private val operating = ConcurrentHashMap.newKeySet<Long>()
     private val startCounts = ConcurrentHashMap<Long, Int>()
 
     fun listAll() = serviceRepo.findAll().map(::live)
@@ -117,7 +118,7 @@ class ServiceManagementService(
     /** Replaces a running process. Any hold is lifted once the new one is up. */
     fun start(id: Long): ManagedService = exclusively(id) {
         val svc = settled(id)
-        if (!svc.enabled) throw IllegalStateException("Service ${svc.name} is disabled")
+        if (!svc.enabled) throw IllegalStateException("비활성화된 서비스입니다: ${svc.name}")
         stopProcess(svc)
         startProcess(svc)
         getById(id)
@@ -150,13 +151,13 @@ class ServiceManagementService(
 
     fun requireReleasable(id: Long) {
         val svc = settled(id)
-        check(svc.enabled) { "Service ${svc.name} is disabled" }
+        check(svc.enabled) { "비활성화된 서비스입니다: ${svc.name}" }
         requireNoForeignListener(svc)
     }
 
     private fun settled(id: Long) = stored(id).also {
         check(it.switchingTo == null) {
-            "Changing how '${it.name}' runs was interrupted. Repeat the change or restart minico to finish it"
+            "'${it.name}'의 실행 방식 전환이 중단된 상태입니다. 전환을 다시 실행하거나 minico를 재시작해 마무리하세요"
         }
     }
 
@@ -207,8 +208,8 @@ class ServiceManagementService(
     }
 
     private fun portInUse(svc: ManagedService, port: Int, holders: List<Processes.Listener>) = IllegalStateException(
-        "Port $port is in use by ${holders.distinct().joinToString()}, which minico did not start as '${svc.name}' " +
-            "and does not stop. Free the port and try again")
+        "포트 ${port}을(를) 다른 프로세스가 사용 중입니다: ${holders.distinct().joinToString()}. " +
+            "minico가 시작한 '${svc.name}' 프로세스가 아니므로 종료하지 않습니다. 포트를 비운 뒤 다시 시도하세요")
 
     private fun startNohup(svc: ManagedService): Long {
         val logDir = File("${props.logDir}/${svc.name}").also { it.mkdirs() }
@@ -223,12 +224,12 @@ class ServiceManagementService(
 
         val shell = pb.start()
         val pid = shell.inputStream.bufferedReader().readLine()?.trim()?.toLongOrNull()
-            ?: throw IllegalStateException("Failed to get PID for service '${svc.name}'")
+            ?: throw IllegalStateException("'${svc.name}'의 PID를 확인하지 못했습니다")
         shell.waitFor(3, TimeUnit.SECONDS)
 
         // Give the process a moment to fail fast (port conflict, missing JAR, etc.)
         check(!waitUntil(2000) { !Processes.isAlive(pid) }) {
-            "Service '${svc.name}' (PID $pid) exited immediately after start — check logs"
+            "프로세스(PID $pid)가 시작 직후 종료되었습니다. 서비스 로그를 확인하세요"
         }
         return pid
     }
@@ -251,10 +252,12 @@ class ServiceManagementService(
     fun <T> exclusively(id: Long, block: () -> T): T {
         val lock = locks.computeIfAbsent(id) { ReentrantLock() }
         // Long enough for a crash check, short enough to refuse a click during a deployment.
-        check(lock.tryLock(3, TimeUnit.SECONDS)) { "Another operation is in progress for this service" }
+        check(lock.tryLock(3, TimeUnit.SECONDS)) { "이 서비스에서 다른 작업이 진행 중입니다" }
+        operating.add(id)
         try {
             return block()
         } finally {
+            if (lock.holdCount == 1) operating.remove(id)
             lock.unlock()
         }
     }
@@ -269,8 +272,8 @@ class ServiceManagementService(
         }
     }
 
-    /** True during a deliberate restart and shortly after it, when failing probes are expected. */
-    fun isQuiet(id: Long) = quietUntil[id]?.let { System.nanoTime() < it } ?: false
+    /** True during any operation (a build may disturb the service, too) and shortly after a start. */
+    fun isQuiet(id: Long) = id in operating || quietUntil[id]?.let { System.nanoTime() < it } ?: false
 
     /** Changes with every start by this minico process. Zero for a job that was running before. */
     fun startCount(id: Long) = startCounts[id] ?: 0

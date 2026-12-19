@@ -45,7 +45,7 @@ internal object Processes {
         handles.forEach { it.destroy() }
         if (awaitExit(handles, seconds)) return
         handles.filter { it.isAlive }.forEach { it.destroyForcibly() }
-        check(awaitExit(handles, 5)) { "PID ${handles.filter { it.isAlive }.map { it.pid() }} did not exit" }
+        check(awaitExit(handles, 5)) { "프로세스가 종료되지 않습니다: PID ${handles.filter { it.isAlive }.map { it.pid() }}" }
     }
 
     private fun awaitExit(handles: List<ProcessHandle>, seconds: Long): Boolean = try {
@@ -69,11 +69,11 @@ internal object Processes {
 }
 
 /** Polls until [condition] holds. Returns false after [millis]. */
-internal fun waitUntil(millis: Long, condition: () -> Boolean): Boolean {
+internal fun waitUntil(millis: Long, every: Long = 100, condition: () -> Boolean): Boolean {
     val deadline = System.nanoTime() + millis * 1_000_000
     while (!condition()) {
         if (System.nanoTime() >= deadline) return false
-        Thread.sleep(100)
+        Thread.sleep(every)
     }
     return true
 }

@@ -33,7 +33,11 @@ minico:
   log-dir: ./logs
   service-whitelist-enabled: true
   health-check:
-    interval-seconds: 600
+    interval-seconds: 60      # counted from the end of one sweep to the start of the next
+    confirm-after: 30s        # a failure alerts only if it is still there this much later
+  deployment:
+    health-timeout: 2m        # for a new version, and again for the restored one
+    min-uptime: 10s           # what counts as healthy for a service without a health check URL
   log-retention-days: 30
   auth:
     # Both files must be owned by this user with mode 0600. They are read on every use, so changes

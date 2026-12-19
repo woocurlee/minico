@@ -2,6 +2,7 @@ package com.minico.repository
 
 import com.minico.domain.DeploymentHistory
 import com.minico.domain.DeploymentStatus
+import com.minico.domain.ReleaseStage
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.jdbc.core.RowMapper
 import org.springframework.jdbc.support.GeneratedKeyHolder
@@ -24,12 +25,13 @@ class DeploymentRepository(private val jdbc: JdbcTemplate) {
             errorMessage = rs.getString("error_message"),
             previousJarPath = rs.getString("previous_jar_path"),
             jarPath = rs.getString("jar_path"),
+            stage = rs.getString("stage")?.let(ReleaseStage::valueOf),
         )
     }
 
     fun findByServiceId(serviceId: Long, limit: Int = 20): List<DeploymentHistory> =
         jdbc.query(
-            "SELECT * FROM deployment_history WHERE service_id=? ORDER BY started_at DESC LIMIT ?",
+            "SELECT * FROM deployment_history WHERE service_id=? ORDER BY started_at DESC, id DESC LIMIT ?",
             rowMapper, serviceId, limit
         )
 
@@ -63,12 +65,23 @@ class DeploymentRepository(private val jdbc: JdbcTemplate) {
         return deployment.copy(id = keyHolder.key!!.toLong())
     }
 
-    fun updateStatus(id: Long, status: DeploymentStatus, errorMessage: String? = null, jarPath: String? = null) {
+    fun findRunning(): List<DeploymentHistory> =
+        jdbc.query("SELECT * FROM deployment_history WHERE status='RUNNING' ORDER BY id", rowMapper)
+
+    fun updateStage(id: Long, stage: ReleaseStage) {
+        jdbc.update("UPDATE deployment_history SET stage=? WHERE id=?", stage.name, id)
+    }
+
+    fun updateCommit(id: Long, commitHash: String) {
+        jdbc.update("UPDATE deployment_history SET commit_hash=? WHERE id=?", commitHash, id)
+    }
+
+    /** Records the final result. */
+    fun finish(id: Long, status: DeploymentStatus, errorMessage: String? = null, stage: ReleaseStage? = null, jarPath: String? = null) {
         jdbc.update(
-            """UPDATE deployment_history SET status=?, error_message=?, jar_path=COALESCE(?,jar_path),
-               finished_at=CASE WHEN ?!='RUNNING' THEN datetime('now') ELSE finished_at END
-               WHERE id=?""",
-            status.name, errorMessage, jarPath, status.name, id
+            """UPDATE deployment_history SET status=?, error_message=?, stage=?, jar_path=COALESCE(?,jar_path),
+               finished_at=datetime('now') WHERE id=?""",
+            status.name, errorMessage, stage?.name, jarPath, id
         )
     }
 }
