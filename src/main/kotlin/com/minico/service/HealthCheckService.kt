@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.module.kotlin.readValue
 import com.minico.config.MinicoProperties
 import com.minico.domain.ManagedService
+import com.minico.domain.ProcessManager
 import com.minico.domain.ServiceStatus
 import com.minico.repository.ManagedServiceRepository
 import org.slf4j.LoggerFactory
@@ -34,6 +35,7 @@ class HealthCheckService(
     private val json: ObjectMapper,
     private val scheduler: TaskScheduler,
     private val alerts: MonitoringAlerts,
+    private val services: ServiceManagementService? = null,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
     private val client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(Duration.ofSeconds(3)).build()
@@ -45,7 +47,7 @@ class HealthCheckService(
     @Scheduled(fixedRateString = "\${minico.health-check.interval-seconds:600}", timeUnit = TimeUnit.SECONDS)
     fun checkAll() {
         log.info("Monitoring sweep every {} seconds", props.healthCheck.intervalSeconds)
-        serviceRepo.findAll().filter { it.enabled }.forEach { svc ->
+        serviceRepo.findAll().filter { it.enabled && it.hold == null }.forEach { svc ->
             runCatching { check(svc.id) }.onFailure { log.error("Monitor failed for {}", svc.name, it) }
         }
     }
@@ -53,6 +55,8 @@ class HealthCheckService(
     @Synchronized
     fun check(serviceId: Long): ServiceStatus {
         val svc = serviceRepo.findById(serviceId) ?: return ServiceStatus.UNKNOWN
+        // Stopped on purpose, or stopped and reported by CrashLoopMonitor.
+        if (svc.hold != null) return services?.getById(serviceId)?.status ?: svc.status
         val local = observe(svc, "Local", svc.healthCheckUrl)
         val publicUrl = props.healthCheck.publicUrls[svc.name]
         if (publicUrl != null) observe(svc, "Public", publicUrl)
@@ -62,7 +66,7 @@ class HealthCheckService(
 
     @Synchronized
     fun confirm(first: HealthResult) {
-        val svc = serviceRepo.findById(first.serviceId)?.takeIf { it.enabled } ?: return
+        val svc = serviceRepo.findById(first.serviceId)?.takeIf { it.enabled && it.hold == null } ?: return
         val url = if (first.scope == "Local") svc.healthCheckUrl else props.healthCheck.publicUrls[svc.name] ?: return
         if (first in results() && first.endpoint == (url ?: "PID")) observe(svc, first.scope, url)
     }
@@ -72,7 +76,9 @@ class HealthCheckService(
         val old = results().firstOrNull { it.serviceId == svc.id && it.scope == scope && it.endpoint == endpoint }
         val (status, reason) = probe(svc, url)
         val now = System.currentTimeMillis()
-        val since = old?.failedAt ?: now
+        // Failing is expected during a deliberate restart, so the clock towards an alert starts after it.
+        val quiet = old?.state != "DOWN" && services?.isQuiet(svc.id) == true
+        val since = old?.failedAt?.takeUnless { quiet } ?: now
         val state = when {
             status == ServiceStatus.RUNNING -> "UP"
             status == ServiceStatus.UNKNOWN -> "UNKNOWN"
@@ -83,7 +89,7 @@ class HealthCheckService(
             since.takeIf { state == "PENDING" || state == "DOWN" })
         jdbc.update("INSERT OR REPLACE INTO health_results(service_id,scope,result) VALUES(?,?,?)",
             svc.id, scope, json.writeValueAsString(result))
-        if (scope == "Local") jdbc.update("UPDATE managed_services SET status=? WHERE id=?", status.name, svc.id)
+        if (scope == "Local") jdbc.update("UPDATE managed_services SET status=? WHERE id=? AND hold IS NULL", status.name, svc.id)
         val label = "minico: ${svc.name} [$scope]"
         when {
             state == "PENDING" -> scheduler.schedule({ confirm(result) }, Instant.ofEpochMilli(since + 30_000))
@@ -93,9 +99,12 @@ class HealthCheckService(
         return status
     }
 
+    fun isHealthy(svc: ManagedService) = probe(svc, svc.healthCheckUrl).first == ServiceStatus.RUNNING
+
     private fun probe(svc: ManagedService, url: String?): Pair<ServiceStatus, String> {
         if (url == null) {
-            val pid = svc.pid ?: return ServiceStatus.UNKNOWN to "No endpoint or PID"
+            val pid = (services?.getById(svc.id) ?: svc).pid ?: return if (svc.processManager == ProcessManager.LAUNCHD)
+                ServiceStatus.STOPPED to "No process" else ServiceStatus.UNKNOWN to "No endpoint or PID"
             return if (ProcessHandle.of(pid).isPresent) ServiceStatus.RUNNING to "PID alive"
             else ServiceStatus.STOPPED to "PID absent"
         }

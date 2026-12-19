@@ -15,7 +15,7 @@ Self-hosted management dashboard for services running on a Mac Mini.
 
 ## Features
 
-- **Service management** — start/stop/monitor processes, PID tracking
+- **Service management** — start/stop/monitor processes, optionally as separate launchd jobs that survive a minico restart ([details](docs/service-jobs.md))
 - **Log viewer** — per-service log files with level filter, keyword search, live tail (SSE)
 - **CI/CD deployment** — git pull → gradle build → restart with real-time output stream
 - **Rollback** — one-click revert to any previous successful JAR
@@ -159,7 +159,8 @@ minico/
 | POST | `/api/services` | Register service |
 | PUT | `/api/services/{id}` | Update service |
 | POST | `/api/services/{id}/start` | Start process |
-| POST | `/api/services/{id}/stop` | Stop process |
+| POST | `/api/services/{id}/stop` | Stop process, also across minico restarts |
+| POST | `/api/services/{id}/process-manager?target=LAUNCHD\|NOHUP` | Change how the service runs |
 | GET | `/api/logs/{name}` | Read logs (level/keyword/lines filters) |
 | GET | `/api/logs/{name}/tail` | SSE live tail |
 | POST | `/api/deployments/{id}/trigger` | Trigger deployment |
@@ -189,13 +190,22 @@ Or include `RequestMetricsFilter` in your service pointing at minico's URL.
 - Login and network restriction are always on, see [Access control](#access-control)
 - Managed services run as the same user, so they can read minico's files, including the bot token
 
+## Service processes
+
+By default a service runs in minico's process group, so it goes down whenever minico restarts. Switched to
+"독립 실행" on the Services page, it runs as its own launchd job: it keeps its PID when minico restarts, starts
+at login, and is restarted after a crash. A crash loop is stopped after 5 exits within 10 minutes, with one
+alert. minico never kills a foreign process to free a port. See [docs/service-jobs.md](docs/service-jobs.md)
+for the behaviour, the switch procedure and how to go back.
+
 ## Monitoring
 
 Local probes use the registered health URL or fall back to the PID.
 Routes ending in `/health` require HTTP 200 and JSON status UP. Redirects fail.
 The dashboard reads `GET /api/services/monitoring`. Each endpoint has independent
 SQLite state. The first failure triggers a retry after 30 seconds. A confirmed
-outage and its recovery each trigger one notification attempt. Duration starts
+outage and its recovery each trigger one notification attempt. Stopped services are
+not probed, and failures within two minutes of a deliberate start do not count. Duration starts
 at the first failure.
 
 Set `MINICO_SLACK_ENABLED=true` and `MINICO_SLACK_WEBHOOKFILE` in the service

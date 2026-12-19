@@ -2,7 +2,7 @@ import { Play, Square, RefreshCw, ExternalLink } from 'lucide-react'
 import { useState } from 'react'
 import type { ManagedService } from '../types'
 import { servicesApi, type HealthResult } from '../api/services'
-import { ServiceBadge } from './StatusBadge'
+import { CrashLoopNotice, RunMethodBadge, ServiceBadge } from './StatusBadge'
 
 interface Props {
   checks?: HealthResult[]
@@ -12,19 +12,22 @@ interface Props {
 
 export default function ServiceCard({ service, checks, onRefresh }: Props) {
   const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
 
   const act = async (fn: () => Promise<unknown>) => {
     setLoading(true)
-    try { await fn() } finally { setLoading(false); onRefresh() }
+    setError('')
+    try { await fn() } catch (e) { setError((e as Error).message) } finally { setLoading(false); onRefresh() }
   }
 
   return (
     <div className="card flex flex-col gap-3">
       <div className="flex items-start justify-between">
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <span className="font-semibold text-gray-900 dark:text-gray-100">{service.displayName}</span>
             <ServiceBadge status={service.status} />
+            <RunMethodBadge service={service} />
           </div>
           <p className="text-xs text-gray-500 mt-0.5">{service.name}</p>
           {service.description && (
@@ -38,7 +41,10 @@ export default function ServiceCard({ service, checks, onRefresh }: Props) {
         )}
       </div>
 
-      {checks?.map(check => (
+      <CrashLoopNotice service={service} />
+      {error && <p role="alert" className="text-xs text-red-500 break-words">{error}</p>}
+
+      {!service.hold && checks?.map(check => (
         <div key={check.scope} className="text-xs space-y-1">
           <strong>{check.scope} · <span className={
             check.state === 'UP' ? 'text-emerald-600' :

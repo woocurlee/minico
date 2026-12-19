@@ -16,6 +16,9 @@ CREATE TABLE IF NOT EXISTS managed_services (
     pid         INTEGER,
     enabled     INTEGER DEFAULT 1,
     whitelisted INTEGER DEFAULT 1,
+    process_manager TEXT DEFAULT 'NOHUP',
+    hold        TEXT,
+    switching_to TEXT,
     created_at  TEXT    DEFAULT (datetime('now')),
     updated_at  TEXT    DEFAULT (datetime('now'))
 );
