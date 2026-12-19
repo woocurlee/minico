@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import { servicesApi } from '../api/services'
 import type { ManagedService } from '../types'
-import { ServiceBadge } from '../components/StatusBadge'
-import { Plus, Pencil, Trash2, X, Save } from 'lucide-react'
+import { CrashLoopNotice, RunMethodBadge, ServiceBadge } from '../components/StatusBadge'
+import { ArrowLeftRight, Plus, Pencil, Trash2, X, Save } from 'lucide-react'
 
 const EMPTY: Partial<ManagedService> = {
   name: '', displayName: '', description: '', port: undefined,
@@ -15,6 +15,8 @@ export default function ServicesPage() {
   const [editing, setEditing] = useState<Partial<ManagedService> | null>(null)
   const [isNew, setIsNew] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [switching, setSwitching] = useState<number | null>(null)
+  const [error, setError] = useState('')
 
   const load = () => servicesApi.list().then(setServices)
   useEffect(() => { load() }, [])
@@ -26,11 +28,15 @@ export default function ServicesPage() {
   const save = async () => {
     if (!editing) return
     setSaving(true)
+    setError('')
     try {
       if (isNew) await servicesApi.create(editing)
       else await servicesApi.update(editing.id!, editing)
       close()
       load()
+    } catch (e) {
+      close()
+      setError((e as Error).message)
     } finally {
       setSaving(false)
     }
@@ -38,8 +44,26 @@ export default function ServicesPage() {
 
   const del = async (id: number) => {
     if (!confirm('이 서비스를 삭제하시겠습니까?')) return
-    await servicesApi.delete(id)
+    setError('')
+    try { await servicesApi.delete(id) } catch (e) { setError((e as Error).message) }
     load()
+  }
+
+  const switchMethod = async (svc: ManagedService) => {
+    // An interrupted change is repeated, otherwise the other method is the target.
+    const target = svc.switchingTo ?? (svc.processManager === 'LAUNCHD' ? 'NOHUP' : 'LAUNCHD')
+    const name = target === 'LAUNCHD' ? '독립 실행(launchd)' : 'minico 종속(기존 방식)'
+    if (!confirm(`${svc.displayName}을(를) ${name}으로 전환하시겠습니까?\n서비스가 재시작되며, 실패하면 이전 방식으로 돌아갑니다.`)) return
+    setSwitching(svc.id)
+    setError('')
+    try {
+      await servicesApi.switchTo(svc.id, target)
+    } catch (e) {
+      setError(`${svc.displayName}: ${(e as Error).message}`)
+    } finally {
+      setSwitching(null)
+      load()
+    }
   }
 
   const field = (key: keyof ManagedService, label: string, type = 'text', required = false) => (
@@ -64,12 +88,14 @@ export default function ServicesPage() {
         </button>
       </div>
 
+      {error && <p role="alert" className="card text-sm text-red-500 break-words">{error}</p>}
+
       {/* Table */}
       <div className="card overflow-x-auto p-0">
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b border-gray-200 dark:border-gray-800 text-gray-500">
-              {['이름', '포트', '상태', 'PID', 'Git', ''].map(h => (
+              {['이름', '포트', '상태', 'PID', '실행 방식', 'Git', ''].map(h => (
                 <th key={h} className="px-4 py-3 text-left font-medium text-xs uppercase">{h}</th>
               ))}
             </tr>
@@ -82,8 +108,21 @@ export default function ServicesPage() {
                   <div className="text-xs text-gray-500">{svc.name}</div>
                 </td>
                 <td className="px-4 py-3 font-mono text-sky-500 dark:text-sky-400">{svc.port ?? '—'}</td>
-                <td className="px-4 py-3"><ServiceBadge status={svc.status} /></td>
+                <td className="px-4 py-3"><ServiceBadge status={svc.status} /><CrashLoopNotice service={svc} /></td>
                 <td className="px-4 py-3 font-mono text-xs text-gray-500">{svc.pid ?? '—'}</td>
+                <td className="px-4 py-3">
+                  <div className="flex items-center gap-1">
+                    <RunMethodBadge service={svc} />
+                    <button
+                      onClick={() => switchMethod(svc)}
+                      disabled={switching !== null}
+                      className="btn-ghost p-1.5 whitespace-nowrap text-xs flex items-center gap-1"
+                      title={svc.processManager === 'LAUNCHD' ? '기존 방식으로 되돌리기' : '독립 실행으로 전환'}
+                    >
+                      <ArrowLeftRight size={13} /> {switching === svc.id ? '전환 중…' : '전환'}
+                    </button>
+                  </div>
+                </td>
                 <td className="px-4 py-3 text-xs text-gray-500 truncate max-w-32">{svc.gitRepo ? '✓' : '—'}</td>
                 <td className="px-4 py-3">
                   <div className="flex gap-2 justify-end">

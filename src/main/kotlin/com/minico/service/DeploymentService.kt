@@ -5,7 +5,6 @@ import com.minico.domain.ManagedService
 import com.minico.domain.BuildTool
 import com.minico.domain.DeploymentHistory
 import com.minico.domain.DeploymentStatus
-import com.minico.domain.ServiceStatus
 import com.minico.repository.DeploymentRepository
 import com.minico.repository.ManagedServiceRepository
 import org.slf4j.LoggerFactory
@@ -25,7 +24,6 @@ class DeploymentService(
     private val props: MinicoProperties,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
-    private val activeEmitters = ConcurrentHashMap<Long, SseEmitter>()
 
     fun deploy(serviceId: Long, triggeredBy: String = "manual"): Long {
         val svc = serviceRepo.findById(serviceId)
@@ -49,11 +47,15 @@ class DeploymentService(
 
     private val busy = ConcurrentHashMap<Long, Long>()
 
-    fun streamDeployment(deploymentId: Long, emitter: SseEmitter) = runRelease(deploymentId, emitter, false)
+    private enum class Release { DEPLOY, ROLLBACK, ROLLOUT }
 
-    fun streamRollback(rollbackId: Long, emitter: SseEmitter) = runRelease(rollbackId, emitter, true)
+    fun streamDeployment(deploymentId: Long, emitter: SseEmitter) = runRelease(deploymentId, emitter, Release.DEPLOY)
 
-    private fun runRelease(id: Long, emitter: SseEmitter, rollback: Boolean) {
+    fun streamRollback(rollbackId: Long, emitter: SseEmitter) = runRelease(rollbackId, emitter, Release.ROLLBACK)
+
+    fun streamRollout(deploymentId: Long, emitter: SseEmitter) = runRelease(deploymentId, emitter, Release.ROLLOUT)
+
+    private fun runRelease(id: Long, emitter: SseEmitter, kind: Release) {
         val history = deploymentRepo.findById(id)
             ?: return emitter.completeWithError(NoSuchElementException("Deployment $id not found"))
         val serviceId = history.serviceId
@@ -72,41 +74,10 @@ class DeploymentService(
                     emitter.complete()
                     return@execute
                 }
-                val svc = serviceManagement.getById(serviceId)
-                val files = ReleaseFiles(svc, props.releasesDir)
-                if (rollback) {
-                    require(files.valid(files.previous)) { "Missing rollback artifact" }
-                    require(files.live != null) { "Cannot determine rollback target" }
-                }
-                files.capture()
-                var stopped = false
-                var started = false
-                var recovered = false
-                try {
-                    val artifact = if (rollback) files.previous else build(svc, emitter)
-                    sendEvent(emitter, "step", if (rollback) "rollback" else "restart")
-                    serviceManagement.stop(serviceId)
-                    stopped = true
-                    val installed = files.install(artifact)
-                    val jar = installed.absolutePath.takeIf { svc.buildTool == BuildTool.GRADLE }
-                    if (jar != null) serviceRepo.updateJarPath(serviceId, jar)
-                    val running = serviceManagement.start(serviceId)
-                    started = true
-                    if (rollback) deploymentRepo.updateStatus(id, DeploymentStatus.ROLLED_BACK)
-                    else files.commit(installed) {
-                        deploymentRepo.updateStatus(id, DeploymentStatus.SUCCESS, jarPath = jar)
-                    }
-                    recovered = true
-                    sendEvent(emitter, "info", "Service started with PID ${running.pid}")
-                } catch (e: Exception) {
-                    if (started) serviceManagement.stop(serviceId)
-                    files.restore()
-                    if (stopped && svc.buildTool == BuildTool.GRADLE) serviceRepo.updateJarPath(serviceId, svc.jarPath)
-                    recovered = true
-                    if (stopped && svc.pid != null) serviceManagement.start(serviceId)
-                    throw e
-                } finally {
-                    if (recovered) files.discard()
+                // The same lock as start, stop and the other service operations.
+                serviceManagement.exclusively(serviceId) {
+                    if (kind == Release.ROLLOUT) restart(id, serviceId, emitter)
+                    else replace(id, serviceId, emitter, kind == Release.ROLLBACK)
                 }
                 sendEvent(emitter, "step", "done")
                 emitter.complete()
@@ -119,6 +90,60 @@ class DeploymentService(
                 busy.remove(serviceId, id)
                 executor.shutdown()
             }
+        }
+    }
+
+    private fun restart(id: Long, serviceId: Long, emitter: SseEmitter) {
+        val svc = serviceManagement.getById(serviceId)
+        serviceManagement.requireReleasable(serviceId)
+        sendEvent(emitter, "step", "restart")
+        sendEvent(emitter, "info", "JAR: ${svc.jarPath}")
+        val running = serviceManagement.start(serviceId)
+        deploymentRepo.updateStatus(id, DeploymentStatus.SUCCESS, jarPath = svc.jarPath)
+        sendEvent(emitter, "info", "Rollout 완료 — PID ${running.pid}")
+    }
+
+    private fun replace(id: Long, serviceId: Long, emitter: SseEmitter, rollback: Boolean) {
+        val svc = serviceManagement.getById(serviceId)
+        val files = ReleaseFiles(svc, props.releasesDir)
+        if (rollback) {
+            require(files.valid(files.previous)) { "Missing rollback artifact" }
+            require(files.live != null) { "Cannot determine rollback target" }
+        }
+        serviceManagement.requireNoForeignListener(svc)
+        val wasActive = serviceManagement.isActive(serviceId)
+        files.capture()
+        var stopping = false
+        var started = false
+        var recovered = false
+        try {
+            val artifact = if (rollback) files.previous else build(svc, emitter)
+            sendEvent(emitter, "step", if (rollback) "rollback" else "restart")
+            // The last chance to refuse without interrupting the service.
+            serviceManagement.requireReleasable(serviceId)
+            stopping = true
+            serviceManagement.stopForRelease(serviceId)
+            val installed = files.install(artifact)
+            val jar = installed.absolutePath.takeIf { svc.buildTool == BuildTool.GRADLE }
+            if (jar != null) serviceRepo.updateJarPath(serviceId, jar)
+            val running = serviceManagement.start(serviceId)
+            started = true
+            if (rollback) deploymentRepo.updateStatus(id, DeploymentStatus.ROLLED_BACK)
+            else files.commit(installed) {
+                deploymentRepo.updateStatus(id, DeploymentStatus.SUCCESS, jarPath = jar)
+            }
+            recovered = true
+            sendEvent(emitter, "info", "Service started with PID ${running.pid}")
+        } catch (e: Exception) {
+            if (started) serviceManagement.stopForRelease(serviceId)
+            files.restore()
+            if (stopping && svc.buildTool == BuildTool.GRADLE) serviceRepo.updateJarPath(serviceId, svc.jarPath)
+            recovered = true
+            if (stopping && wasActive) serviceManagement.start(serviceId)
+            else serviceManagement.restoreHold(serviceId, svc.hold)
+            throw e
+        } finally {
+            if (recovered) files.discard()
         }
     }
 
@@ -164,36 +189,6 @@ class DeploymentService(
             )
         )
         return deployment.id
-    }
-
-    fun streamRollout(deploymentId: Long, emitter: SseEmitter) {
-        activeEmitters[deploymentId] = emitter
-        val deployment = deploymentRepo.findById(deploymentId)
-            ?: run { emitter.completeWithError(NoSuchElementException("Deployment $deploymentId not found")); return }
-        val svc = serviceRepo.findById(deployment.serviceId)
-            ?: run { emitter.completeWithError(NoSuchElementException("Service not found")); return }
-
-        val executor = Executors.newSingleThreadExecutor()
-        executor.execute {
-            try {
-                sendEvent(emitter, "step", "restart")
-                sendEvent(emitter, "info", "JAR: ${svc.jarPath}")
-                serviceManagement.stop(svc.id)
-                Thread.sleep(1000)
-                val started = serviceManagement.start(svc.id)
-                deploymentRepo.updateStatus(deploymentId, DeploymentStatus.SUCCESS, jarPath = svc.jarPath)
-                sendEvent(emitter, "step", "done")
-                sendEvent(emitter, "info", "Rollout 완료 — PID ${started.pid}")
-                emitter.complete()
-            } catch (e: Exception) {
-                fail(deploymentId, svc.id, emitter, e.message ?: "Rollout failed")
-            } finally {
-                activeEmitters.remove(deploymentId)
-                executor.shutdown()
-            }
-        }
-        emitter.onCompletion { executor.shutdownNow(); activeEmitters.remove(deploymentId) }
-        emitter.onTimeout { executor.shutdownNow(); activeEmitters.remove(deploymentId) }
     }
 
     fun rollback(serviceId: Long): Long {
@@ -245,13 +240,6 @@ class DeploymentService(
         return File(workingDir, "build/libs").listFiles()
             ?.filter { it.name.endsWith(".jar") && !it.name.endsWith("-plain.jar") }
             ?.maxByOrNull { it.lastModified() }
-    }
-
-    private fun fail(deploymentId: Long, serviceId: Long, emitter: SseEmitter, msg: String) {
-        deploymentRepo.updateStatus(deploymentId, DeploymentStatus.FAILED, errorMessage = msg)
-        serviceRepo.updateStatus(serviceId, ServiceStatus.ERROR)
-        sendEvent(emitter, "error", msg)
-        emitter.complete()
     }
 
     private fun sendEvent(emitter: SseEmitter, name: String, data: String) {

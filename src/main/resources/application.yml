@@ -2,6 +2,10 @@ spring:
   datasource:
     url: jdbc:sqlite:${minico.data-dir:./data}/minico.db
     driver-class-name: org.sqlite.JDBC
+  task:
+    scheduling:
+      pool:
+        size: 3               # slow health probes must not hold up the crash loop check
   sql:
     init:
       mode: always
@@ -39,6 +43,16 @@ minico:
     bot-service-ids: [1]      # services the bot token may deploy (1: bookview)
     session-idle: 2h
     session-max: 24h
+  launchd:                    # services that run as their own launchd job
+    label-prefix: com.woocurlee.minico.service.
+    agents-dir: ${user.home}/Library/LaunchAgents
+    restart-throttle: 10s     # launchd waits at least this long between two starts
+    exit-timeout: 30s         # SIGTERM to SIGKILL
+    check-interval-seconds: 5 # how often minico looks for restarts
+    crash-limit: 5            # this many unexpected exits within crash-window stop the service
+    crash-window: 10m
+    switch-timeout: 2m        # time to become healthy after changing the run method
+    start-grace: 2m           # failing probes right after a deliberate start do not alert
   self-deployment:
     working-dir: .
     branch: main

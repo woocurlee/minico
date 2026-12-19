@@ -1,9 +1,12 @@
 package com.minico.controller
 
 import com.minico.domain.ManagedService
+import com.minico.domain.ProcessManager
 import com.minico.domain.ServiceStatus
 import com.minico.service.HealthCheckService
 import com.minico.service.ServiceManagementService
+import com.minico.service.ServiceSwitch
+import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.*
 
@@ -12,6 +15,7 @@ import org.springframework.web.bind.annotation.*
 class ServiceController(
     private val svcService: ServiceManagementService,
     private val healthCheckService: HealthCheckService,
+    private val serviceSwitch: ServiceSwitch,
 ) {
 
     @GetMapping
@@ -41,6 +45,15 @@ class ServiceController(
 
     @PostMapping("/{id}/stop")
     fun stop(@PathVariable id: Long) = svcService.stop(id)
+
+    /** Answers after the service is healthy under the new process manager, or back under the old one. */
+    @PostMapping("/{id}/process-manager")
+    fun switch(@PathVariable id: Long, @RequestParam target: ProcessManager) = serviceSwitch.switch(id, target)
+
+    /** The reason belongs in the response: a port in use, a failed start, another operation running. */
+    @ExceptionHandler(IllegalStateException::class, IllegalArgumentException::class)
+    fun refused(e: RuntimeException): ResponseEntity<Map<String, String?>> =
+        ResponseEntity.status(HttpStatus.CONFLICT).body(mapOf("message" to e.message))
 
     @GetMapping("/{id}/health")
     fun health(@PathVariable id: Long): Map<String, Any> {

@@ -1,8 +1,11 @@
 package com.minico.repository
 
 import com.minico.domain.BuildTool
+import com.minico.domain.Hold
 import com.minico.domain.ManagedService
+import com.minico.domain.ProcessManager
 import com.minico.domain.ServiceStatus
+import org.springframework.context.annotation.DependsOn
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.jdbc.core.RowMapper
 import org.springframework.jdbc.support.GeneratedKeyHolder
@@ -10,6 +13,7 @@ import org.springframework.stereotype.Repository
 import java.sql.Statement
 
 @Repository
+@DependsOn("schemaMigrationRunner")
 class ManagedServiceRepository(private val jdbc: JdbcTemplate) {
 
     private val rowMapper = RowMapper { rs, _ ->
@@ -31,6 +35,9 @@ class ManagedServiceRepository(private val jdbc: JdbcTemplate) {
             pid = (rs.getObject("pid") as? Number)?.toLong(),
             enabled = rs.getInt("enabled") == 1,
             whitelisted = rs.getInt("whitelisted") == 1,
+            processManager = ProcessManager.valueOf(rs.getString("process_manager") ?: "NOHUP"),
+            hold = rs.getString("hold")?.let(Hold::valueOf),
+            switchingTo = rs.getString("switching_to")?.let(ProcessManager::valueOf),
             createdAt = rs.getString("created_at"),
             updatedAt = rs.getString("updated_at"),
         )
@@ -94,6 +101,22 @@ class ManagedServiceRepository(private val jdbc: JdbcTemplate) {
             "UPDATE managed_services SET status=?, pid=?, updated_at=datetime('now') WHERE id=?",
             status.name, pid, id
         )
+    }
+
+    fun updatePid(id: Long, pid: Long?) {
+        jdbc.update("UPDATE managed_services SET pid=? WHERE id=?", pid, id)
+    }
+
+    fun updateHold(id: Long, hold: Hold?) {
+        jdbc.update("UPDATE managed_services SET hold=? WHERE id=?", hold?.name, id)
+    }
+
+    fun beginSwitch(id: Long, target: ProcessManager) {
+        jdbc.update("UPDATE managed_services SET switching_to=? WHERE id=?", target.name, id)
+    }
+
+    fun finishSwitch(id: Long, manager: ProcessManager) {
+        jdbc.update("UPDATE managed_services SET process_manager=?, switching_to=NULL WHERE id=?", manager.name, id)
     }
 
     fun updateJarPath(id: Long, jarPath: String?) {

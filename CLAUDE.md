@@ -10,7 +10,7 @@ Mac Mini 위에서 실행되는 서비스들을 관리하는 자체 호스팅 �
 |---|---|
 | Backend | Kotlin 1.9, Spring Boot 3.2, SQLite (WAL) |
 | Frontend | React 18, TypeScript 5, Vite, Tailwind CSS, Recharts |
-| 프로세스 관리 | nohup + launchd reparenting (macOS) |
+| 프로세스 관리 | 서비스별 launchd 작업 또는 nohup (macOS) |
 | 실시간 통신 | SSE (Server-Sent Events) |
 | 배포 방식 | git pull → gradlew build → JAR 교체 |
 
@@ -78,6 +78,7 @@ PUT    /api/services/{id}
 DELETE /api/services/{id}
 POST   /api/services/{id}/start
 POST   /api/services/{id}/stop
+POST   /api/services/{id}/process-manager?target=LAUNCHD     # 실행 방식 전환 (NOHUP으로 되돌리기 가능)
 GET    /api/services/{id}/health
 
 # 배포
@@ -130,6 +131,10 @@ minico:
     password-file: ""                     # 비밀번호 파일 경로 (0600, 저장소 밖)
     from: ""                              # 발신 주소 (로그인 계정 또는 별칭)
     to: ""                                # 수신 주소
+  launchd:
+    restart-throttle: 10s                 # 재시작 최소 간격
+    crash-limit: 5                        # crash-window 안에 이만큼 죽으면 중지하고 알림
+    crash-window: 10m
   auth:
     password-file: ~/.config/minico/ui-password.bcrypt   # bcrypt 해시 (0600)
     bot-token-file: ~/.config/minico/bot-token           # 봇 토큰 (0600)
@@ -194,7 +199,7 @@ $time_iso8601|$server_name|$status|$request_time|$body_bytes_sent|$request_metho
 |---|---|
 | `name` | 영문 slug (API 경로, 로그 디렉토리명으로 사용됨) |
 | `displayName` | UI에 표시할 이름 |
-| `port` | 서비스 리스닝 포트 (stop 시 lsof로 포트 킬에 사용) |
+| `port` | 서비스 리스닝 포트 (중지 후 포트가 비었는지, 다른 프로세스가 쓰는지 확인에 사용) |
 | `workingDir` | 서비스 작업 디렉토리 절대 경로 |
 | `startCommand` | 실행 명령어 (`{jar_path}` 변수 사용 가능) |
 | `buildTool` | `GRADLE`(기본) 또는 `NPM` — 배포 시 빌드 파이프라인 분기 (아래 참고) |
@@ -203,7 +208,7 @@ $time_iso8601|$server_name|$status|$request_time|$body_bytes_sent|$request_metho
 | `branch` | 배포 브랜치 (기본 main) |
 | `healthCheckUrl` | HTTP 헬스체크 URL (없으면 PID 기반 체크) |
 | `envFile` | `.env` 파일 경로 (KEY=VALUE 형식, 선택) |
-| `enabled` | true면 minico 시작 시 서비스 자동 시작, false면 헬스체크 스킵 및 시작 차단 |
+| `enabled` | true면 minico 시작 시(독립 실행이면 로그인 시에도) 서비스 자동 시작, UI에서 중지한 서비스는 제외. false면 헬스체크 스킵 및 시작 차단 |
 | `whitelisted` | false면 배포 버튼 비활성화 |
 
 ### 2. nginx 로그 통합 (해당하는 경우)
@@ -277,6 +282,7 @@ POST /api/metrics/ingest?service={서비스명}&status={HTTP_STATUS}&latency={ms
 | **Rollback** | `releases/{serviceName}/previous.jar` 복원 후 재시작 | `releases/{serviceName}/previous_build`(`.next` 백업) 복원 후 재시작 |
 
 - `buildTool` 필드로 서비스별 파이프라인 분기 (`ManagedService.buildTool`, `DeploymentService`)
+- 배포·롤아웃·롤백·시작·중지는 서비스별로 동시에 하나만 실행된다
 - 배포 전 이전 산출물(JAR 또는 `.next` 빌드 디렉토리)을 `releases/` 에 자동 백업
 - 배포 이력 최근 20건 조회 (`/deployments/{serviceId}/history`)
 - 이력 테이블에서 이전 배포 건에 대해 롤백 버튼 노출
@@ -286,6 +292,7 @@ POST /api/metrics/ingest?service={서비스명}&status={HTTP_STATUS}&latency={ms
 - 30초 주기로 모든 enabled 서비스 체크 (스케줄러)
 - HTTP 헬스체크 URL이 있으면 GET 요청 후 200-399 확인
 - URL이 없으면 PID 생존 여부(`ProcessHandle.isAlive`) 확인
+- 중지한 서비스는 검사하지 않고, 시작·배포 후 2분 동안의 실패는 알리지 않는다
 - RUNNING → 비정상 전환 및 복구 시 Slack 웹훅·이메일 알림 (각각 설정 시, 채널별 독립 전송)
 
 ### 메트릭 (`/metrics`)
@@ -320,10 +327,25 @@ POST /api/metrics/ingest?service={서비스명}&status={HTTP_STATUS}&latency={ms
 
 ## 프로세스 관리 (macOS)
 
-- `nohup {command} > {logFile} 2>&1 & echo $!` 패턴으로 PID 캡처
-- launchd에 reparent되어 minico 재시작 후에도 서비스 유지
-- 종료 시 `lsof -ti tcp:{port}` 로 포트 기반 킬 (PID stale 문제 방지)
-- PID 킬 실패 시 `ProcessHandle.destroyForcibly()` 폴백
+서비스마다 실행 방식(`managed_services.process_manager`)이 있다. 자세한 내용과 전환 절차는 `docs/service-jobs.md` 참고.
+
+**NOHUP (기본값, "minico 종속")**
+- `nohup {command} >> {logFile} 2>&1 & echo $!` 패턴으로 PID 캡처
+- PPID는 1이지만 minico의 프로세스 그룹에 남으므로, **minico가 종료되면 launchd가 서비스도 함께 종료한다**. minico가 다시 뜨면서 재시작한다
+
+**LAUNCHD ("독립 실행")**
+- 서비스별 LaunchAgent `com.woocurlee.minico.service.{name}` (`ServiceJobs`). minico가 재시작해도 같은 PID로 유지되고, 로그인 시 minico 없이도 시작된다
+- plist는 서비스가 실행되어야 하는 동안에만 존재한다. 중지·비활성화·삭제·크래시 루프 시 제거된다
+- 상태와 PID는 launchd에서 읽는다. env 파일 값은 시작 시 `service-loader.pl`이 읽으며 plist·인자·로그에 남기지 않는다
+- 죽으면 launchd가 재시작한다(최소 10초 간격). 10분 안에 5회 비정상 종료하면 `CrashLoopMonitor`가 중지하고 알림을 한 번 보낸다
+- minico가 꺼져 있는 동안에는 launchd가 횟수 제한 없이 재시작하며 헬스체크와 알림은 없다
+
+**공통**
+- 서비스별로 한 번에 하나의 작업만 실행한다 (`ServiceManagementService.exclusively`)
+- 포트로 프로세스를 찾아 죽이지 않는다. 다른 프로세스가 포트를 쓰고 있으면 PID를 알려 주고 실패한다
+- UI에서 중지한 서비스는 minico를 재시작해도 다시 시작되지 않는다 (`hold`)
+- 전환은 `ServiceSwitch`가 처리한다. 실패하면 이전 방식으로 돌아가고, 중단되면 다음 시작 때 마무리한다
+- launchd 테스트는 고유한 라벨 접두사와 임시 디렉터리만 사용한다 (`LaunchdFixture`). 실제 서비스의 라벨·포트를 쓰지 않는다
 
 ## 데이터베이스
 

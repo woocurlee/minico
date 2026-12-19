@@ -1,5 +1,5 @@
 import { api } from './client'
-import type { ManagedService } from '../types'
+import type { ManagedService, ProcessManager } from '../types'
 
 export interface HealthResult {
   serviceId: number
@@ -18,5 +18,7 @@ export const servicesApi = {
   delete: (id: number) => api.delete<void>(`/services/${id}`),
   start:  (id: number) => api.post<ManagedService>(`/services/${id}/start`),
   stop:   (id: number) => api.post<ManagedService>(`/services/${id}/stop`),
+  switchTo: (id: number, target: ProcessManager) =>
+    api.post<ManagedService>(`/services/${id}/process-manager?target=${target}`),
   health: (id: number) => api.get<{ serviceId: number; status: string }>(`/services/${id}/health`),
 }

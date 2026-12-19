@@ -1,6 +1,7 @@
 export type ServiceStatus = 'RUNNING' | 'STOPPED' | 'UNKNOWN' | 'STARTING' | 'ERROR'
 export type DeploymentStatus = 'PENDING' | 'RUNNING' | 'SUCCESS' | 'FAILED' | 'ROLLED_BACK'
 export type BuildTool = 'GRADLE' | 'NPM'
+export type ProcessManager = 'NOHUP' | 'LAUNCHD'
 
 export interface ManagedService {
   id: number
@@ -20,6 +21,9 @@ export interface ManagedService {
   pid?: number
   enabled: boolean
   whitelisted: boolean
+  processManager: ProcessManager
+  hold?: 'STOPPED' | 'CRASH_LOOP'
+  switchingTo?: ProcessManager
   createdAt?: string
   updatedAt?: string
 }
