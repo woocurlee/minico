@@ -1,7 +1,9 @@
 package com.minico.service
 
 import com.minico.config.MinicoProperties
+import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
+import org.springframework.web.server.ResponseStatusException
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter
 import java.io.File
 import java.io.RandomAccessFile
@@ -21,7 +23,15 @@ class LogService(private val props: MinicoProperties) {
     private val LOG_PATTERN = Regex("""(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3}) \[.+?] (ERROR|WARN|INFO|DEBUG|TRACE) .* - (.*)""")
     private val ANSI_ESCAPE = Regex("""\[[0-9;]*m""")
 
-    fun getLogDir(serviceName: String) = File("${props.logDir}/$serviceName")
+    fun getLogDir(serviceName: String) = child(File(props.logDir), serviceName)
+
+    /** Names come from the URL, so they must not lead outside the log directory. */
+    private fun child(dir: File, name: String): File {
+        if (name.isBlank() || name == "." || name == ".." || name.any { it == '/' || it == '\\' || it == '\u0000' }) {
+            throw ResponseStatusException(HttpStatus.BAD_REQUEST)
+        }
+        return File(dir, name)
+    }
 
     fun listLogFiles(serviceName: String): List<String> {
         val dir = getLogDir(serviceName)
@@ -36,7 +46,7 @@ class LogService(private val props: MinicoProperties) {
         fileName: String? = null,
     ): List<LogEntry> {
         val logFile = if (fileName != null) {
-            File(getLogDir(serviceName), fileName)
+            child(getLogDir(serviceName), fileName)
         } else {
             File(getLogDir(serviceName), "$serviceName.log")
         }
@@ -58,14 +68,16 @@ class LogService(private val props: MinicoProperties) {
         }
     }
 
-    fun tailLog(serviceName: String, emitter: SseEmitter) {
+    /** Streams until the client leaves or [allowed], checked every two seconds, turns false. */
+    fun tailLog(serviceName: String, emitter: SseEmitter, allowed: () -> Boolean) {
+        val logDir = getLogDir(serviceName)
         val key = "${serviceName}_${System.currentTimeMillis()}"
         val executor = Executors.newSingleThreadExecutor()
         tailExecutors[key] = executor
 
         executor.execute {
             try {
-                val logFile = File(getLogDir(serviceName), "$serviceName.log")
+                val logFile = File(logDir, "$serviceName.log")
                 if (!logFile.exists()) {
                     logFile.parentFile.mkdirs()
                     logFile.createNewFile()
@@ -73,7 +85,12 @@ class LogService(private val props: MinicoProperties) {
                 val raf = RandomAccessFile(logFile, "r")
                 raf.seek(maxOf(0L, logFile.length() - 50_000L))
 
+                var nextCheck = System.nanoTime()
                 while (!Thread.currentThread().isInterrupted) {
+                    if (System.nanoTime() - nextCheck >= 0) {
+                        if (!allowed()) break
+                        nextCheck = System.nanoTime() + 2_000_000_000L
+                    }
                     val line = raf.readLine()
                     if (line != null) {
                         emitter.send(
@@ -92,6 +109,7 @@ class LogService(private val props: MinicoProperties) {
                     }
                 }
                 raf.close()
+                emitter.complete()
             } catch (_: InterruptedException) {
                 Thread.currentThread().interrupt()
             } catch (e: Exception) {

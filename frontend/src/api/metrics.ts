@@ -10,6 +10,7 @@ export const systemApi = {
   version: () => api.get<BuildInfo>('/system/version'),
   stats: () => api.get<SystemStats>('/system/stats'),
   ports: () => api.get<{ ports: string[] }>('/system/ports'),
+  restart: () => api.post<{ status: string }>('/system/restart'),
   redeploy: () => api.post<{ deploymentId: string }>('/system/redeploy'),
   redeployStreamUrl: (deploymentId: string) => `/api/system/redeploy/${deploymentId}/stream`,
 }

@@ -65,7 +65,7 @@ export default function ServicesPage() {
       </div>
 
       {/* Table */}
-      <div className="card overflow-hidden p-0">
+      <div className="card overflow-x-auto p-0">
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b border-gray-200 dark:border-gray-800 text-gray-500">

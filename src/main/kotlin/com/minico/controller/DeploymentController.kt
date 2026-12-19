@@ -2,8 +2,10 @@ package com.minico.controller
 
 import com.minico.repository.DeploymentRepository
 import com.minico.service.DeploymentService
+import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
 import org.springframework.web.bind.annotation.*
+import org.springframework.web.server.ResponseStatusException
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter
 
 @RestController
@@ -33,6 +35,7 @@ class DeploymentController(
         @PathVariable serviceId: Long,
         @PathVariable deploymentId: Long,
     ): SseEmitter {
+        requireOwnedBy(serviceId, deploymentId)
         val emitter = SseEmitter(0L)
         deploymentService.streamDeployment(deploymentId, emitter)
         return emitter
@@ -49,6 +52,7 @@ class DeploymentController(
         @PathVariable serviceId: Long,
         @PathVariable deploymentId: Long,
     ): SseEmitter {
+        requireOwnedBy(serviceId, deploymentId)
         val emitter = SseEmitter(0L)
         deploymentService.streamRollout(deploymentId, emitter)
         return emitter
@@ -65,8 +69,16 @@ class DeploymentController(
         @PathVariable serviceId: Long,
         @PathVariable deploymentId: Long,
     ): SseEmitter {
+        requireOwnedBy(serviceId, deploymentId)
         val emitter = SseEmitter(0L)
         deploymentService.streamRollback(deploymentId, emitter)
         return emitter
+    }
+
+    /** Access is granted per service ID in the path, so the deployment has to match it. */
+    private fun requireOwnedBy(serviceId: Long, deploymentId: Long) {
+        if (deploymentRepo.findById(deploymentId)?.serviceId != serviceId) {
+            throw ResponseStatusException(HttpStatus.NOT_FOUND)
+        }
     }
 }

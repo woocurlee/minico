@@ -1,6 +1,7 @@
 package com.minico.config
 
 import org.springframework.boot.context.properties.ConfigurationProperties
+import java.time.Duration
 
 @ConfigurationProperties(prefix = "minico")
 class MinicoProperties {
@@ -14,6 +15,15 @@ class MinicoProperties {
     var slack: SlackProps = SlackProps()
     var email: EmailProps = EmailProps()
     var selfDeployment: SelfDeploymentProps = SelfDeploymentProps()
+    var auth: AuthProps = AuthProps()
+
+    class AuthProps {
+        var passwordFile: String = ""
+        var botTokenFile: String = ""
+        var botServiceIds: Set<Long> = emptySet()
+        var sessionIdle: Duration = Duration.ofHours(2)
+        var sessionMax: Duration = Duration.ofHours(24)
+    }
 
     class HealthCheckProps {
         var intervalSeconds: Long = 600

@@ -21,11 +21,12 @@ Mac Mini 위에서 실행되는 서비스들을 관리하는 자체 호스팅 �
 ```
 minico/
 ├── src/main/kotlin/com/minico/
-│   ├── config/          # DataSource, CORS, SPA fallback, Properties 바인딩
+│   ├── config/          # DataSource, SPA fallback, Properties 바인딩
 │   ├── controller/      # REST + SSE 엔드포인트
 │   ├── domain/          # ManagedService, DeploymentHistory, RequestMetric
 │   ├── filter/          # RequestMetricsFilter (API 요청 자동 계측)
 │   ├── repository/      # JDBC 기반 데이터 접근
+│   ├── security/        # 접속 주소 제한, 로그인·세션, 봇 토큰
 │   └── service/         # 비즈니스 로직
 ├── src/main/resources/
 │   ├── application.yml          # 기본 설정
@@ -34,6 +35,7 @@ minico/
 │   └── logback-spring.xml       # 로그 설정
 ├── frontend/src/
 │   ├── api/             # 타입 안전 API 클라이언트
+│   ├── auth/            # 로그인 화면, 세션·CSRF 처리 (유일한 공개 번들)
 │   ├── components/      # Layout, ServiceCard, LogViewer, MetricsChart, StatusBadge
 │   ├── context/         # ThemeContext (다크/라이트 모드)
 │   ├── pages/           # Dashboard, Services, Logs, Deployments, Metrics, System
@@ -64,6 +66,11 @@ cd frontend && npm run build       # src/main/resources/static/ 에 번들 출�
 ## 주요 API 엔드포인트
 
 ```
+# 인증
+GET    /api/auth/session                                    # 공개: 로그인 여부 + CSRF 토큰
+POST   /api/auth/login                                      # 공개
+POST   /api/auth/logout
+
 # 서비스 관리
 GET    /api/services
 POST   /api/services
@@ -122,6 +129,12 @@ minico:
     password-file: ""                     # 비밀번호 파일 경로 (0600, 저장소 밖)
     from: ""                              # 발신 주소 (로그인 계정 또는 별칭)
     to: ""                                # 수신 주소
+  auth:
+    password-file: ~/.config/minico/ui-password.bcrypt   # bcrypt 해시 (0600)
+    bot-token-file: ~/.config/minico/bot-token           # 봇 토큰 (0600)
+    bot-service-ids: [1]                  # 봇 토큰으로 배포할 수 있는 서비스 ID
+    session-idle: 2h
+    session-max: 24h
   nginx-logs:                             # 서비스명 → nginx access log 경로
     # 서비스 추가 시 여기에 항목 추가 (아래 '서비스 추가 방법' 참고)
 ```
@@ -209,6 +222,8 @@ access_log /opt/homebrew/var/log/nginx/{서비스명}.access.log metrics;
 ```
 POST /api/metrics/ingest?service={서비스명}&status={HTTP_STATUS}&latency={ms}
 ```
+
+로그인 세션이 필요하며 봇 토큰으로는 호출할 수 없다.
 
 ### 4. 이 문서 업데이트
 
@@ -304,7 +319,13 @@ SQLite WAL 모드, 외래 키 활성화, synchronous=NORMAL. 별도 DB 서버 �
 
 ## 보안 고려사항
 
-- 현재 인증 없음 — VPN 내부망 또는 로컬 전용으로 운용 권장
+- 루프백과 Tailscale 연결만 허용한다. 그 외(LAN 포함)는 accept 직후 소켓을 닫는다 (`PeerGuard`). 실제 소켓 주소만 사용하고 `X-Forwarded-For` 등은 신뢰하지 않는다
+- nginx, cloudflared, `tailscale serve`를 minico 포트로 연결하지 않는다 (루프백으로 보여 주소 제한을 우회한다)
+- 모든 API·SSE·actuator는 기본적으로 로그인이 필요하다 (`SecurityConfig`). 공개는 로그인 화면(`/assets/`), `/api/auth/session`, `/api/auth/login`뿐이며, 앱 번들은 `/app/`에 있어 로그인 후에만 제공된다
+- 새 SPA 라우트를 추가하면 `SecurityConfig`의 공개 경로 목록에도 추가한다
+- 봇 토큰은 루프백 전용이며 서비스 목록, `bot-service-ids`의 배포 트리거·스트림만 허용한다
+- GET이라도 릴리스를 시작하는 SSE는 CSRF 토큰(`?_csrf=`)이 필요하다
+- 비밀번호·토큰은 `scripts/minico-auth.sh password|bot-token`으로 설정한다 (재시작 불필요). 파일이 없거나 잘못되면 접근을 거부하고 모니터링·알림·자동 시작은 계속 동작한다
 - `whitelisted=false` 서비스는 UI에서 배포 버튼 비활성화
 - `service-whitelist-enabled=false`로 전체 화이트리스트 검사 비활성화 가능
-- Spring Security 추가 시 `WebConfig` CORS 설정 주의
+- 세션 쿠키에 `Secure`가 없는 것은 의도적이다 (Tailscale 위 평문 HTTP 사용)

@@ -1,13 +1,15 @@
 package com.minico.controller
 
+import com.minico.security.OwnerAuth
 import com.minico.service.LogService
+import jakarta.servlet.http.HttpSession
 import org.springframework.http.MediaType
 import org.springframework.web.bind.annotation.*
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter
 
 @RestController
 @RequestMapping("/api/logs")
-class LogController(private val logService: LogService) {
+class LogController(private val logService: LogService, private val ownerAuth: OwnerAuth) {
 
     @GetMapping("/{serviceName}/files")
     fun listFiles(@PathVariable serviceName: String) =
@@ -23,9 +25,10 @@ class LogController(private val logService: LogService) {
     ) = logService.readLogs(serviceName, level, keyword, lines, file)
 
     @GetMapping("/{serviceName}/tail", produces = [MediaType.TEXT_EVENT_STREAM_VALUE])
-    fun tailLog(@PathVariable serviceName: String): SseEmitter {
+    fun tailLog(@PathVariable serviceName: String, session: HttpSession): SseEmitter {
         val emitter = SseEmitter(0L)
-        logService.tailLog(serviceName, emitter)
+        val openedAt = System.currentTimeMillis()
+        logService.tailLog(serviceName, emitter) { ownerAuth.isLive(session, openedAt) }
         return emitter
     }
 }

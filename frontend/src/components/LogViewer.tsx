@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { logsApi } from '../api/logs'
+import { openEventSource } from '../auth/session'
 import type { LogEntry } from '../types'
 import clsx from 'clsx'
 
@@ -39,7 +40,7 @@ export default function LogViewer({ serviceName, initialLevel, initialKeyword }:
   const startTail = () => {
     esRef.current?.close()
     setLogs([])
-    const es = new EventSource(logsApi.tailUrl(serviceName))
+    const es = openEventSource(logsApi.tailUrl(serviceName))
     es.addEventListener('log', (e) => {
       const line = e.data as string
       const lvl = extractLevel(line)
@@ -49,7 +50,7 @@ export default function LogViewer({ serviceName, initialLevel, initialKeyword }:
         }
       }
     })
-    es.onerror = () => es.close()
+    es.onerror = () => { es.close(); setTailing(false) }
     esRef.current = es
     setTailing(true)
   }

@@ -77,13 +77,61 @@ minico:
     to: me@example.com
 ```
 
+## Access control
+
+**Network.** Only connections from this Mac (loopback) and over Tailscale are accepted.
+Everything else, including the LAN, is closed right after accept, before a byte is read or sent.
+The check uses the two socket addresses and never `X-Forwarded-For` or similar headers. A
+Tailscale peer must also arrive on Tailscale's own interface, because carriers and other VPNs use
+100.64.0.0/10 too. minico listens on all addresses, so Tailscale may be down or start later.
+
+A local proxy such as nginx, cloudflared or `tailscale serve` connects from loopback. Do not point
+one at minico's port: it would carry its own clients past this check.
+
+**Login.** Everything except the login page needs a login. Set the password on the Mac:
+
+```bash
+scripts/minico-auth.sh password
+```
+
+It asks for the password and stores a bcrypt hash in `~/.config/minico/ui-password.bcrypt` (0600).
+It takes effect at once, signs out every session, and is also the way back in after forgetting
+the password. Sessions end after 2 hours without activity, after 24 hours, or when minico restarts.
+Five failed logins from one address lock that address for 15 minutes; restarting minico clears it.
+
+**Bot token.** Scripts on this Mac can list services, and deploy the services in
+`minico.auth.bot-service-ids`, with a token that only works over loopback:
+
+```bash
+scripts/minico-auth.sh bot-token    # writes ~/.config/minico/bot-token (0600)
+
+# Reads the header from standard input, so the token is in neither the arguments nor the history.
+minico() {
+  printf 'Authorization: Bearer %s\n' "$(cat ~/.config/minico/bot-token)" | curl -sSN --fail-with-body -H @- "$@"
+}
+minico http://localhost:9090/api/services
+minico -X POST 'http://localhost:9090/api/deployments/1/trigger?triggeredBy=bot'   # {"deploymentId":42}
+minico http://localhost:9090/api/deployments/1/stream/42     # opening the stream starts the deployment
+```
+
+If either file is missing, malformed or accessible by others, the access that needs it is refused
+and the log says why. Monitoring, alerts and service auto-start keep running.
+
+**API clients.** A browser session also needs the `csrfToken` from `GET /api/auth/session`, sent as
+`X-CSRF-TOKEN` with every POST, PUT and DELETE, and as `?_csrf=` on the streams that start a release.
+
+The session cookie is not marked `Secure`, because browsers would drop it over plain HTTP.
+Tailscale encrypts that traffic. If minico is ever served over HTTPS only, set
+`SERVER_SERVLET_SESSION_COOKIE_SECURE=true`.
+
 ## Project structure
 
 ```
 minico/
 ├── src/main/kotlin/com/minico/
 │   ├── MinicoApplication.kt
-│   ├── config/              # DataSource (WAL), Web CORS, Properties
+│   ├── config/              # DataSource (WAL), SPA fallback, Properties
+│   ├── security/            # Peer address guard, login, sessions, bot token
 │   ├── domain/              # ManagedService, DeploymentHistory, RequestMetric
 │   ├── repository/          # JDBC repositories
 │   ├── service/             # Business logic (Deploy, Log, Health, Metrics)
@@ -104,6 +152,9 @@ minico/
 
 | Method | Path | Description |
 |---|---|---|
+| GET | `/api/auth/session` | Login state and CSRF token (public) |
+| POST | `/api/auth/login` | Log in (public) |
+| POST | `/api/auth/logout` | Log out |
 | GET | `/api/services` | List all services |
 | POST | `/api/services` | Register service |
 | PUT | `/api/services/{id}` | Update service |
@@ -127,13 +178,16 @@ To collect metrics from a managed Spring Boot service, add the provided filter o
 POST /api/metrics/ingest?service=my-service&status=200&latency=45
 ```
 
+This needs an owner session. The bot token does not cover it.
+
 Or include `RequestMetricsFilter` in your service pointing at minico's URL.
 
 ## Security notes
 
 - Only services with `whitelisted=true` can be deployed via the CI/CD button
 - Deployment commands run in the service's configured `workingDir`
-- No authentication by default — run behind a VPN or add Spring Security
+- Login and network restriction are always on, see [Access control](#access-control)
+- Managed services run as the same user, so they can read minico's files, including the bot token
 
 ## Monitoring
 

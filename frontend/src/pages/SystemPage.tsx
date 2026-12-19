@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { systemApi } from '../api/metrics'
+import { openEventSource, serverResponds } from '../auth/session'
 import type { BuildInfo, SystemStats } from '../types'
 import { CheckCircle2, CloudUpload, RefreshCw, TriangleAlert } from 'lucide-react'
 import clsx from 'clsx'
@@ -78,14 +79,11 @@ export default function SystemPage() {
   const waitForRestart = () => {
     let sawShutdown = false
     const poll = window.setInterval(async () => {
-      try {
-        await systemApi.stats()
-        if (sawShutdown) {
-          window.clearInterval(poll)
-          location.reload()
-        }
-      } catch (_) {
+      if (!await serverResponds()) {
         sawShutdown = true
+      } else if (sawShutdown) {
+        window.clearInterval(poll)
+        location.reload()
       }
     }, 1000)
   }
@@ -97,7 +95,7 @@ export default function SystemPage() {
     setDeploymentLogs([])
     try {
       const { deploymentId } = await systemApi.redeploy()
-      const stream = new EventSource(systemApi.redeployStreamUrl(deploymentId))
+      const stream = openEventSource(systemApi.redeployStreamUrl(deploymentId))
       deploymentStream.current = stream
       stream.addEventListener('step', event => {
         setDeploymentLogs(previous => [...previous, `\n▶ ${((event as MessageEvent).data as string).toUpperCase()}`])
@@ -128,7 +126,7 @@ export default function SystemPage() {
 
   return (
     <div className="p-6 space-y-5">
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-3 flex-wrap">
         <h1 className="text-xl font-bold">System</h1>
         <button onClick={load} disabled={loading} className="btn-ghost p-2" title="Refresh">
           <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
