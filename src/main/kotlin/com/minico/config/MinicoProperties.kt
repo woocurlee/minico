@@ -12,22 +12,11 @@ class MinicoProperties {
     var serviceWhitelistEnabled: Boolean = true
     var logRetentionDays: Int = 30
     var healthCheck: HealthCheckProps = HealthCheckProps()
+    var launchd: LaunchdProps = LaunchdProps()
     var slack: SlackProps = SlackProps()
     var email: EmailProps = EmailProps()
     var selfDeployment: SelfDeploymentProps = SelfDeploymentProps()
     var auth: AuthProps = AuthProps()
-    var launchd: LaunchdProps = LaunchdProps()
-
-    class LaunchdProps {
-        var labelPrefix: String = "com.woocurlee.minico.service."
-        var agentsDir: String = System.getProperty("user.home") + "/Library/LaunchAgents"
-        var restartThrottle: Duration = Duration.ofSeconds(10)
-        var exitTimeout: Duration = Duration.ofSeconds(30)
-        var crashLimit: Int = 5
-        var crashWindow: Duration = Duration.ofMinutes(10)
-        var switchTimeout: Duration = Duration.ofMinutes(2)
-        var startGrace: Duration = Duration.ofMinutes(2)
-    }
 
     class AuthProps {
         var passwordFile: String = ""
@@ -63,5 +52,16 @@ class MinicoProperties {
         var workingDir: String = "."
         var branch: String = "main"
         var jarPath: String = ""
+    }
+
+    class LaunchdProps {
+        var labelPrefix: String = "com.woocurlee.minico.service."
+        var agentsDir: String = System.getProperty("user.home") + "/Library/LaunchAgents"
+        var restartThrottle: Duration = Duration.ofSeconds(10)
+        var exitTimeout: Duration = Duration.ofSeconds(30)
+        var crashLimit: Int = 5
+        var crashWindow: Duration = Duration.ofMinutes(10)
+        var switchTimeout: Duration = Duration.ofMinutes(2)
+        var startGrace: Duration = Duration.ofMinutes(2)
     }
 }
