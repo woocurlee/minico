@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { systemApi } from '../api/metrics'
 import { openEventSource, serverResponds } from '../auth/session'
-import type { BuildInfo, SystemStats } from '../types'
-import { CheckCircle2, CloudUpload, RefreshCw, TriangleAlert } from 'lucide-react'
+import type { BackupOverview, BuildInfo, SystemStats } from '../types'
+import { CheckCircle2, Clock, CloudUpload, RefreshCw, TriangleAlert } from 'lucide-react'
 import clsx from 'clsx'
 
 function fmtBytes(b: number) {
@@ -42,6 +42,46 @@ function VersionStatus({ buildInfo }: { buildInfo: BuildInfo }) {
   return <span className="text-xs text-gray-400 whitespace-nowrap">Status unknown</span>
 }
 
+const BACKUP_STATES = {
+  OK: { label: 'OK', color: 'text-emerald-600 dark:text-emerald-400', Icon: CheckCircle2 },
+  FAILED: { label: 'Failed', color: 'text-red-600 dark:text-red-400', Icon: TriangleAlert },
+  PENDING: { label: 'No backup yet', color: 'text-gray-500 dark:text-gray-400', Icon: Clock },
+}
+
+function BackupCard({ overview }: { overview: BackupOverview }) {
+  const failed = overview.backups.some(b => b.state === 'FAILED')
+  return (
+    <div className={clsx('card', failed && 'border-red-300 dark:border-red-900')}>
+      <h2 className="text-sm font-semibold text-gray-500 dark:text-gray-400">Database backups</h2>
+      {overview.backups.length === 0 && (
+        <p className="mt-3 text-sm text-gray-500 dark:text-gray-400">
+          {overview.enabled ? 'No databases are configured.' : 'Backups are turned off.'}
+        </p>
+      )}
+      {overview.backups.map(backup => {
+        const { label, color, Icon } = BACKUP_STATES[backup.state]
+        return (
+          <div key={backup.name} className="mt-3">
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
+              <div><div className="label">Database</div><div className="mt-1 font-mono">{backup.name}</div></div>
+              <div>
+                <div className="label">Last success</div>
+                <div className="mt-1">{backup.lastSuccessAt === null ? '—' : new Date(backup.lastSuccessAt).toLocaleString()}</div>
+              </div>
+              <div><div className="label">Size</div><div className="mt-1">{backup.sizeBytes === null ? '—' : fmtBytes(backup.sizeBytes)}</div></div>
+              <div>
+                <div className="label">State</div>
+                <div className={clsx('mt-1 flex items-center gap-1.5', color)}><Icon size={15} /> {label}</div>
+              </div>
+            </div>
+            {backup.reason && <p className="mt-1 text-xs text-red-600 dark:text-red-400">{backup.reason}</p>}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
 function ProgressBar({ value, max, color = 'bg-sky-500' }: { value: number; max: number; color?: string }) {
   const pct = Math.min(100, (value / max) * 100)
   return (
@@ -55,6 +95,7 @@ export default function SystemPage() {
   const [stats, setStats] = useState<SystemStats | null>(null)
   const [ports, setPorts] = useState<string[]>([])
   const [buildInfo, setBuildInfo] = useState<BuildInfo | null>(null)
+  const [backups, setBackups] = useState<BackupOverview | null>(null)
   const [loading, setLoading] = useState(false)
   const [redeploying, setRedeploying] = useState(false)
   const [deploymentLogs, setDeploymentLogs] = useState<string[]>([])
@@ -63,10 +104,13 @@ export default function SystemPage() {
   const load = async () => {
     setLoading(true)
     try {
-      const [s, p, v] = await Promise.allSettled([systemApi.stats(), systemApi.ports(), systemApi.version()])
+      const [s, p, v, b] = await Promise.allSettled([
+        systemApi.stats(), systemApi.ports(), systemApi.version(), systemApi.backups(),
+      ])
       if (s.status === 'fulfilled') setStats(s.value)
       if (p.status === 'fulfilled') setPorts(p.value.ports)
       if (v.status === 'fulfilled') setBuildInfo(v.value)
+      if (b.status === 'fulfilled') setBackups(b.value)
     } finally {
       setLoading(false)
     }
@@ -182,6 +226,8 @@ export default function SystemPage() {
           )}
         </div>
       )}
+
+      {backups && <BackupCard overview={backups} />}
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {/* CPU */}

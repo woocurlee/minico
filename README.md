@@ -21,6 +21,7 @@ Self-hosted management dashboard for services running on a Mac Mini.
 - **Rollback** — one-click revert to any previous successful JAR
 - **Request metrics** — per-minute aggregation, time-series charts (1h/24h/7d)
 - **Health checks** — HTTP or PID-based, Slack and email outage and recovery alerts
+- **Database backups** — daily validated local backups with alerts, kept for 30 days
 - **System stats** — CPU, memory, JVM heap, disk, active TCP ports
 
 ## Quick start
@@ -169,6 +170,7 @@ minico/
 | POST | `/api/metrics/ingest` | Ingest metrics from external service |
 | GET | `/api/system/stats` | CPU / memory / disk |
 | GET | `/api/system/ports` | Active TCP ports |
+| GET | `/api/system/backups` | Last successful backup, size and state |
 
 ## Metrics ingest (for managed services)
 
@@ -212,3 +214,27 @@ that the SMTP server lets it send as.
 
 Slack and email each have their own delivery thread and make one attempt per
 event, so a failure or timeout in one delays neither the other nor the probes.
+
+## Database backups
+
+minico backs up a MongoDB container and SQLite files once a day at 03:30 Asia/Seoul, or shortly
+after startup if that time was missed. It is off by default:
+
+```yaml
+minico:
+  backup:
+    enabled: true
+    dir: /path/outside/repo          # default ~/.local/share/minico/backups
+    mongo-container: mongodb-prod    # dumped with its own mongodump and its own credentials
+    mongo-database: bookview         # must be present in every dump
+    sqlite:
+      tasky: /path/to/tasky/dev.db
+```
+
+The directory must have mode 0700; minico creates it. Only validated dumps get a final name, and
+backups older than 30 days are removed only after a new one succeeded. A failure, or 26 hours
+without a good backup, sends one alert through Slack and email, and the recovery sends another.
+Failed backups are retried every hour. The System page shows the last success, size and state.
+
+Backups stay on this Mac, so they do not protect against losing its disk.
+Restore instructions (Korean): [docs/backup-restore.md](docs/backup-restore.md).

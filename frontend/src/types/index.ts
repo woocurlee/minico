@@ -98,6 +98,17 @@ export interface BuildInfo {
   latest: boolean | null
 }
 
+export interface BackupOverview {
+  enabled: boolean
+  backups: Array<{
+    name: string
+    state: 'OK' | 'FAILED' | 'PENDING'
+    lastSuccessAt: number | null
+    sizeBytes: number | null
+    reason: string | null
+  }>
+}
+
 export interface LogEntry {
   line: string
   level: string

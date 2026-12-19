@@ -16,6 +16,18 @@ class MinicoProperties {
     var email: EmailProps = EmailProps()
     var selfDeployment: SelfDeploymentProps = SelfDeploymentProps()
     var auth: AuthProps = AuthProps()
+    var backup: BackupProps = BackupProps()
+
+    class BackupProps {
+        var enabled: Boolean = false
+        var dir: String = ""
+        var timeout: Duration = Duration.ofMinutes(10)
+        var dockerCommand: String = "docker"
+        var mongoContainer: String = ""
+        var mongoDatabase: String = ""
+        /** Backup name to SQLite file. */
+        var sqlite: Map<String, String> = emptyMap()
+    }
 
     class AuthProps {
         var passwordFile: String = ""

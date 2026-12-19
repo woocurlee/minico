@@ -31,6 +31,7 @@ dependencies {
     implementation("org.jetbrains.kotlin:kotlin-reflect")
     implementation("org.eclipse.angus:angus-mail")
     implementation("org.xerial:sqlite-jdbc:3.45.3.0")
+    implementation("org.mongodb:bson")  // reads dump archives; not the database driver
     testImplementation("org.springframework.boot:spring-boot-starter-test")
 }
 

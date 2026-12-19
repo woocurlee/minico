@@ -128,7 +128,7 @@ class AccessTest {
         val all = endpoints()
         val paths = all.map { it.second }
         for (expected in listOf("/api/services/1/stop", "/api/deployments/1/rollback", "/api/logs/1/tail",
-            "/api/system/redeploy", "/api/metrics/ingest", "/actuator/health", "/actuator", "/error")) {
+            "/api/system/redeploy", "/api/system/backups", "/api/metrics/ingest", "/actuator/health", "/actuator", "/error")) {
             assertTrue(expected in paths, "$expected missing in $paths")
         }
         val anonymous = Browser().apply { loadSession() }
@@ -160,7 +160,7 @@ class AccessTest {
     fun ownerReachesEveryGroup() {
         val browser = loggedIn()
         for (path in listOf("/api/services", "/api/services/1", "/api/services/monitoring", "/api/deployments/1/history",
-            "/api/logs/demo1", "/api/logs/demo1/files", "/api/metrics/demo1", "/api/system/stats", "/api/system/version",
+            "/api/logs/demo1", "/api/logs/demo1/files", "/api/metrics/demo1", "/api/system/stats", "/api/system/version", "/api/system/backups",
             "/actuator/health", "/actuator/metrics", "/app/App.js")) assertEquals(200, browser.get(path), path)
         assertEquals(200, browser.post("/api/metrics/ingest?service=x&status=200&latency=1").statusCode())
         assertEquals(200, browser.post("/api/services/1/stop").statusCode())
