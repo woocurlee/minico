@@ -1,6 +1,8 @@
 package com.minico.controller
 
 import com.minico.service.SelfDeploymentService
+import com.minico.service.BackupOverview
+import com.minico.service.BackupService
 import com.minico.service.BuildInfo
 import com.minico.service.BuildInfoService
 import org.springframework.http.MediaType
@@ -18,10 +20,14 @@ import java.nio.file.FileSystems
 class SystemController(
     private val selfDeploymentService: SelfDeploymentService,
     private val buildInfoService: BuildInfoService,
+    private val backupService: BackupService,
 ) {
 
     @GetMapping("/version")
     fun version(): BuildInfo = buildInfoService.get()
+
+    @GetMapping("/backups")
+    fun backups(): BackupOverview = backupService.overview()
 
     @GetMapping("/stats")
     fun stats(): Map<String, Any> {

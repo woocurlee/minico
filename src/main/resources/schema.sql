@@ -59,3 +59,9 @@ CREATE TABLE IF NOT EXISTS health_results (
     result TEXT NOT NULL,
     PRIMARY KEY(service_id, scope)
 );
+
+-- A row means the owner was alerted and has not been told about a recovery yet.
+CREATE TABLE IF NOT EXISTS backup_problems (
+    name TEXT PRIMARY KEY,
+    reason TEXT NOT NULL
+);

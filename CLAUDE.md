@@ -101,6 +101,7 @@ POST   /api/metrics/ingest?service=X&status=200&latency=45
 # 시스템
 GET    /api/system/stats
 GET    /api/system/ports
+GET    /api/system/backups                                  # 마지막 백업 시각·크기·상태
 POST   /api/system/restart
 ```
 
@@ -135,6 +136,13 @@ minico:
     bot-service-ids: [1]                  # 봇 토큰으로 배포할 수 있는 서비스 ID
     session-idle: 2h
     session-max: 24h
+  backup:
+    enabled: false                        # 일일 DB 백업 on/off
+    dir: ~/.local/share/minico/backups    # 저장소 밖, 0700
+    timeout: 10m                          # 덤프 제한 시간
+    mongo-container: ""                   # mongodump를 실행할 컨테이너 (계정은 컨테이너 환경 변수 사용)
+    mongo-database: ""                    # 덤프에 반드시 있어야 하는 데이터베이스
+    sqlite: {}                            # 백업 이름 → SQLite 파일 경로
   nginx-logs:                             # 서비스명 → nginx access log 경로
     # 서비스 추가 시 여기에 항목 추가 (아래 '서비스 추가 방법' 참고)
 ```
@@ -288,6 +296,16 @@ POST /api/metrics/ingest?service={서비스명}&status={HTTP_STATUS}&latency={ms
 - 1분 버킷으로 SQLite에 upsert 집계 (success/4xx/5xx/latency)
 - 1h / 24h / 7d 기간별 차트 (Recharts 라인·바 차트)
 
+### 데이터베이스 백업
+
+- 매일 03:30(Asia/Seoul), 놓쳤으면 시작 2분 뒤 실행. 실패 시 1시간마다 재시도 (`BackupService`)
+- 전용 스레드에서 실행되어 헬스체크와 스케줄러를 막지 않으며, 동시에 두 번 실행되지 않음
+- `.part` 파일에 덤프 → 검증 → 원자적 이름 변경. 최종 이름을 가진 파일은 모두 검증된 백업
+- 30일 보관. 새 백업 성공 직후에만 삭제하고 최신 백업은 삭제하지 않음
+- 실패 또는 26시간 이상 정상 백업이 없으면 Slack·이메일 알림 1회, 복구 시 1회
+- 마지막 성공 시각·크기·상태는 `/system`에 표시. 다운로드·복원 API는 없음
+- 복원 절차: `docs/backup-restore.md`
+
 ### 시스템 통계 (`/system`)
 
 - CPU 코어 수, 로드 평균, 아키텍처, OS 버전
@@ -316,6 +334,7 @@ SQLite WAL 모드, 외래 키 활성화, synchronous=NORMAL. 별도 DB 서버 �
 | `managed_services` | 서비스 설정 및 현재 상태 |
 | `deployment_history` | 배포 이력 (롤백 추적 포함) |
 | `request_metrics` | 1분 버킷 요청 메트릭 |
+| `backup_problems` | 알림을 보낸 뒤 아직 복구되지 않은 백업 |
 
 ## 보안 고려사항
 

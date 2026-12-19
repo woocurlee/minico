@@ -55,6 +55,14 @@ minico:
     password-file: ""
     from: ""
     to: ""
+  backup:
+    # Daily at 03:30 Asia/Seoul, kept for 30 days. See docs/backup-restore.md.
+    enabled: false
+    dir: ${user.home}/.local/share/minico/backups   # outside the repository, mode 0700
+    timeout: 10m
+    mongo-container: ""  # Docker container to dump; its own environment holds the credentials
+    mongo-database: ""   # database that every dump must contain
+    sqlite: {}           # backup name -> SQLite file
   nginx-logs: {}
   # nginx log paths are environment-specific.
   # Override in application-local.yml (gitignored):
