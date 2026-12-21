@@ -1,3 +1,3 @@
-# minico
+# Codex Entry Point
 
-Read `CLAUDE.md` in this directory before starting any work and follow it. It is the single source of instructions for this repository, whichever AI client is used.
+Read and follow `AI-INSTRUCTIONS.md` before working in this repository.
