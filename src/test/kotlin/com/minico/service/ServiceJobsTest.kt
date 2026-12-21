@@ -6,6 +6,15 @@ import com.minico.config.SchemaMigrationRunner
 import com.minico.domain.*
 import com.minico.repository.DeploymentRepository
 import com.minico.repository.ManagedServiceRepository
+import java.io.File
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.nio.file.Files
+import java.nio.file.attribute.PosixFilePermissions
+import java.time.Duration
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -16,15 +25,6 @@ import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.jdbc.datasource.DriverManagerDataSource
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler
-import java.io.File
-import java.net.InetAddress
-import java.net.ServerSocket
-import java.nio.file.Files
-import java.nio.file.attribute.PosixFilePermissions
-import java.time.Duration
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.CompletableFuture
-import java.util.concurrent.TimeUnit
 
 /** Records calls instead of touching launchd. The PIDs do not exist, so nothing can be signalled. */
 class FakeLaunchctl : Launchctl {
@@ -33,7 +33,11 @@ class FakeLaunchctl : Launchctl {
     var failure: String? = null
     private var nextPid = 900_000_000L
 
-    override fun find(label: String): JobState? { failure?.let { error(it) }; return jobs[label] }
+    override fun find(label: String): JobState? {
+        failure?.let { error(it) }
+        return jobs[label]
+    }
+
     override fun bootstrap(plist: File) {
         val label = plist.name.removeSuffix(".plist")
         assertTrue(plist.isFile)
@@ -41,8 +45,16 @@ class FakeLaunchctl : Launchctl {
         calls += "bootstrap"
         jobs[label] = JobState(nextPid++, 1, null)
     }
-    override fun bootout(label: String) { calls += "bootout"; jobs.remove(label) }
-    fun exits(label: String, times: Int = 1) {
+
+    override fun bootout(label: String) {
+        calls += "bootout"
+        jobs.remove(label)
+    }
+
+    fun exits(
+        label: String,
+        times: Int = 1,
+    ) {
         jobs.computeIfPresent(label) { _, job -> JobState(nextPid++, job.runs + times, "exit code 3") }
     }
 }
@@ -59,7 +71,9 @@ class ServiceJobsTest {
     private lateinit var monitor: CrashLoopMonitor
     private val alerts by lazy {
         object : MonitoringAlerts(MonitoringSlack(props, jacksonObjectMapper()), MonitoringEmail(props)) {
-            override fun send(message: String) { messages += message }
+            override fun send(message: String) {
+                messages += message
+            }
         }
     }
 
@@ -81,9 +95,23 @@ class ServiceJobsTest {
         monitor = CrashLoopMonitor(repo, services, jobs, alerts, props)
     }
 
-    private fun service(name: String = "demo", launchd: Boolean = true, enabled: Boolean = true, port: Int? = null): ManagedService {
-        val svc = repo.save(ManagedService(name = name, displayName = name, workingDir = root.path, startCommand = "true",
-            enabled = enabled, port = port))
+    private fun service(
+        name: String = "demo",
+        launchd: Boolean = true,
+        enabled: Boolean = true,
+        port: Int? = null,
+    ): ManagedService {
+        val svc =
+            repo.save(
+                ManagedService(
+                    name = name,
+                    displayName = name,
+                    workingDir = root.path,
+                    startCommand = "true",
+                    enabled = enabled,
+                    port = port,
+                ),
+            )
         if (launchd) repo.finishSwitch(svc.id, ProcessManager.LAUNCHD)
         return repo.findById(svc.id)!!
     }
@@ -92,13 +120,27 @@ class ServiceJobsTest {
     fun plistIsEscapedPrivateAndWithoutEnvValues() {
         val dir = root.resolve("a <b> & \"c\" 'd' 한글").apply { mkdir() }
         val env = dir.resolve("my.env").apply { writeText("TOKEN=topsecret\n") }
-        val svc = service().copy(workingDir = dir.path, envFile = env.path, startCommand = "run \"x y\" '<&>' {jar_path}", jarPath = "/j.jar")
+        val svc =
+            service().copy(
+                workingDir = dir.path,
+                envFile = env.path,
+                startCommand = "run \"x y\" '<&>' {jar_path}",
+                jarPath = "/j.jar",
+            )
         jobs.write(svc)
         val file = jobs.plist(svc)
         assertEquals("rw-------", PosixFilePermissions.toString(Files.getPosixFilePermissions(file.toPath())))
         assertEquals(listOf(file.name), file.parentFile.list()!!.toList())
         assertFalse("topsecret" in file.readText())
-        val process = ProcessBuilder("/usr/bin/plutil", "-convert", "json", "-o", "-", file.path).redirectErrorStream(true).start()
+        val process =
+            ProcessBuilder(
+                "/usr/bin/plutil",
+                "-convert",
+                "json",
+                "-o",
+                "-",
+                file.path,
+            ).redirectErrorStream(true).start()
         val plist = jacksonObjectMapper().readTree(process.inputStream)
         assertEquals(0, process.waitFor())
         assertEquals("fake.demo", plist["Label"].asText())
@@ -109,22 +151,57 @@ class ServiceJobsTest {
         assertEquals(root.resolve("logs/demo/demo.log").path, plist["StandardOutPath"].asText())
         assertTrue(plist["KeepAlive"].asBoolean() && plist["RunAtLoad"].asBoolean())
         assertThrows<IllegalArgumentException> { jobs.render(svc.copy(startCommand = "a\u0001b")) }
-        for (name in listOf("../x", "a b", "", "a/b")) assertThrows<IllegalArgumentException> { jobs.validate(svc.copy(name = name)) }
+        for (name in listOf("../x", "a b", "", "a/b")) {
+            assertThrows<IllegalArgumentException> {
+                jobs.validate(svc.copy(name = name))
+            }
+        }
     }
 
     /** The launchd loader and the old method must hand over the same environment. */
     @Test
     fun loaderFollowsTheExistingEnvRules() {
         val env = root.resolve("x.env")
-        env.writeBytes(("\uFEFFFX_BOM=1\nFX_PLAIN=1\r\nFX_SPACES =  a  b  \rFX_DOUBLE=\"a b \"\nFX_SINGLE='it's'\nFX_NESTED=\"'x'\"\n" +
-            "FX_HALF=\"x\nFX_ONE=\"\nFX_EMPTY=\nFX_EMPTYQ=\"\"\nFX_EQ=a=b==c\n#FX_COMMENT=1\n #FX_INDENTED=1\nno equals\n" +
-            "FX_SHELL=\$HOME`id`\$(id)\\n;|&<>*?!~ # not a comment\nFX_HANGUL=비밀 번호\u00A0\u3000\nFX_TWICE=1\nFX_TWICE=2\n" +
-            "fx.dotted-name=1\nexport FX_EXPORT=1\n\u2003FX_WIDE\u2003=\u2003w\u2003\nFX_LAST='no newline'").toByteArray())
-        val svc = service().copy(envFile = env.path, startCommand = "exec perl -e 'print map { \"\$_=\$ENV{\$_}\\0\" } grep { /fx/i } keys %ENV'")
-        val args = jacksonObjectMapper().readTree(ProcessBuilder("/usr/bin/plutil", "-convert", "json", "-o", "-",
-            jobs.run { write(svc); plist(svc).path }).start().inputStream)["ProgramArguments"].map { it.asText() }
-        val output = ProcessBuilder(args).start().inputStream.readBytes().toString(Charsets.UTF_8)
-        val actual = output.split('\u0000').filter { it.isNotEmpty() }.associate { it.substringBefore('=') to it.substringAfter('=') }
+        env.writeBytes(
+            (
+                "\uFEFFFX_BOM=1\nFX_PLAIN=1\r\nFX_SPACES =  a  b  \rFX_DOUBLE=\"a b \"\nFX_SINGLE='it's'\nFX_NESTED=\"'x'\"\n" +
+                    "FX_HALF=\"x\nFX_ONE=\"\nFX_EMPTY=\nFX_EMPTYQ=\"\"\nFX_EQ=a=b==c\n#FX_COMMENT=1\n #FX_INDENTED=1\nno equals\n" +
+                    "FX_SHELL=\$HOME`id`\$(id)\\n;|&<>*?!~ # not a comment\nFX_HANGUL=비밀 번호\u00A0\u3000\nFX_TWICE=1\nFX_TWICE=2\n" +
+                    "fx.dotted-name=1\nexport FX_EXPORT=1\n\u2003FX_WIDE\u2003=\u2003w\u2003\nFX_LAST='no newline'"
+            ).toByteArray(),
+        )
+        val svc =
+            service().copy(
+                envFile = env.path,
+                startCommand = "exec perl -e 'print map { \"\$_=\$ENV{\$_}\\0\" } grep { /fx/i } keys %ENV'",
+            )
+        val args =
+            jacksonObjectMapper()
+                .readTree(
+                    ProcessBuilder(
+                        "/usr/bin/plutil",
+                        "-convert",
+                        "json",
+                        "-o",
+                        "-",
+                        jobs.run {
+                            write(svc)
+                            plist(svc).path
+                        },
+                    ).start().inputStream,
+                )["ProgramArguments"]
+                .map { it.asText() }
+        val output =
+            ProcessBuilder(args)
+                .start()
+                .inputStream
+                .readBytes()
+                .toString(Charsets.UTF_8)
+        val actual =
+            output.split('\u0000').filter { it.isNotEmpty() }.associate {
+                it.substringBefore('=') to
+                    it.substringAfter('=')
+            }
         assertEquals(parseEnv(env).filterKeys { "fx" in it.lowercase() }, actual)
         assertEquals("비밀 번호", actual["FX_HANGUL"])
         assertEquals("1", actual["fx.dotted-name"])
@@ -136,9 +213,16 @@ class ServiceJobsTest {
 
     @Test
     fun parsesLaunchctlOutput() {
-        assertEquals(JobState(42, 3, "exit code 1"), SystemLaunchctl.parse(
-            "gui/501/x = {\n\tstate = running\n\tenv = {\n\t\tpid = 7\n\t\truns = 9\n\t}\n\truns = 3\n\tpid = 42\n\tlast exit code = 1\n}"))
-        assertEquals(JobState(null, 1, null), SystemLaunchctl.parse("x = {\n\truns = 1\n\tlast exit code = (never exited)\n}"))
+        assertEquals(
+            JobState(42, 3, "exit code 1"),
+            SystemLaunchctl.parse(
+                "gui/501/x = {\n\tstate = running\n\tenv = {\n\t\tpid = 7\n\t\truns = 9\n\t}\n\truns = 3\n\tpid = 42\n\tlast exit code = 1\n}",
+            ),
+        )
+        assertEquals(
+            JobState(null, 1, null),
+            SystemLaunchctl.parse("x = {\n\truns = 1\n\tlast exit code = (never exited)\n}"),
+        )
         assertThrows<IllegalStateException> { SystemLaunchctl.parse("something else") }
     }
 
@@ -156,7 +240,11 @@ class ServiceJobsTest {
     fun startupStartsOnlyWhatShouldRunAndIsNotLoaded() {
         val running = service("running").also { services.start(it.id) }
         val missing = service("missing")
-        val stopped = service("stopped").also { services.start(it.id); services.stop(it.id) }
+        val stopped =
+            service("stopped").also {
+                services.start(it.id)
+                services.stop(it.id)
+            }
         val disabled = service("disabled", enabled = false).also { jobs.write(it) }
         val pid = services.getById(running.id).pid
         launchctl.calls.clear()
@@ -209,7 +297,9 @@ class ServiceJobsTest {
         launchctl.exits("fake.demo")
         repeat(3) { monitor.check() }
         assertEquals(1, messages.size)
-        assertTrue("demo [Crash loop] STOPPED — 5 unexpected exits within 10 min, last: exit code 3" in messages.single())
+        assertTrue(
+            "demo [Crash loop] STOPPED — 5 unexpected exits within 10 min, last: exit code 3" in messages.single(),
+        )
         assertTrue(launchctl.jobs.isEmpty() && !jobs.plist(svc).exists())
         assertEquals(Hold.CRASH_LOOP, services.getById(svc.id).hold)
         assertEquals(ServiceStatus.ERROR, services.getById(svc.id).status)
@@ -226,7 +316,10 @@ class ServiceJobsTest {
     fun deliberateRestartsAndEarlierRunsAreNotCrashes() {
         props.launchd.crashLimit = 2 // below the number of deliberate restarts
         val svc = service().also { services.start(it.id) }
-        repeat(3) { services.start(svc.id); monitor.check() }
+        repeat(3) {
+            services.start(svc.id)
+            monitor.check()
+        }
         services.stop(svc.id)
         monitor.check()
         services.start(svc.id)
@@ -235,7 +328,10 @@ class ServiceJobsTest {
         repeat(2) { monitor.check() }
         assertTrue(messages.isEmpty())
         // A loop that still goes on is detected by its next exits.
-        repeat(2) { launchctl.exits("fake.demo"); monitor.check() }
+        repeat(2) {
+            launchctl.exits("fake.demo")
+            monitor.check()
+        }
         assertEquals(1, messages.size)
     }
 
@@ -253,7 +349,10 @@ class ServiceJobsTest {
         ServerSocket(0, 5, InetAddress.getByName("127.0.0.1")).use { socket ->
             val svc = service(port = socket.localPort)
             val error = assertThrows<IllegalStateException> { services.requireReleasable(svc.id) }
-            assertTrue("포트 ${socket.localPort}을(를) 다른 프로세스가 사용 중입니다: PID ${ProcessHandle.current().pid()}" in error.message!!, error.message)
+            assertTrue(
+                "포트 ${socket.localPort}을(를) 다른 프로세스가 사용 중입니다: PID ${ProcessHandle.current().pid()}" in error.message!!,
+                error.message,
+            )
         }
     }
 
@@ -263,7 +362,13 @@ class ServiceJobsTest {
         val other = service("other")
         val entered = CountDownLatch(1)
         val release = CountDownLatch(1)
-        val holder = CompletableFuture.runAsync { services.exclusively(svc.id) { entered.countDown(); release.await() } }
+        val holder =
+            CompletableFuture.runAsync {
+                services.exclusively(svc.id) {
+                    entered.countDown()
+                    release.await()
+                }
+            }
         assertTrue(entered.await(5, TimeUnit.SECONDS))
         try {
             assertThrows<IllegalStateException> { services.start(svc.id) }
@@ -281,8 +386,14 @@ class ServiceJobsTest {
         val svc = service().also { services.start(it.id) }
         repo.beginSwitch(svc.id, ProcessManager.NOHUP)
         services.startEnabledServices()
-        for (operation in listOf<() -> Unit>({ services.start(svc.id) }, { services.stop(svc.id) }, { services.delete(svc.id) },
-            { services.requireReleasable(svc.id) })) assertThrows<IllegalStateException> { operation() }
+        for (operation in listOf<() -> Unit>(
+            { services.start(svc.id) },
+            { services.stop(svc.id) },
+            { services.delete(svc.id) },
+            { services.requireReleasable(svc.id) },
+        )) {
+            assertThrows<IllegalStateException> { operation() }
+        }
         assertEquals(listOf("bootstrap"), launchctl.calls)
     }
 
@@ -294,6 +405,7 @@ class ServiceJobsTest {
         val timer = ThreadPoolTaskScheduler().apply { initialize() }
         try {
             val health = HealthCheckService(repo, props, jdbc, jacksonObjectMapper(), timer, alerts, services)
+
             fun age() = jdbc.update("UPDATE health_results SET result=json_set(result, '$.failedAt', 1)")
             services.start(svc.id)
             health.check(svc.id)
@@ -321,10 +433,14 @@ class ServiceJobsTest {
     fun olderDatabaseKeepsEveryServiceOnTheOldMethod() {
         val source = DriverManagerDataSource("jdbc:sqlite:${root.resolve("old")}")
         val old = JdbcTemplate(source)
-        old.execute("CREATE TABLE managed_services(id INTEGER PRIMARY KEY, name TEXT, display_name TEXT, description TEXT, port INTEGER," +
-            "working_dir TEXT, start_command TEXT, jar_path TEXT, git_repo TEXT, branch TEXT, health_check_url TEXT, env_file TEXT," +
-            "status TEXT, pid INTEGER, enabled INTEGER, whitelisted INTEGER, created_at TEXT, updated_at TEXT)")
-        old.update("INSERT INTO managed_services(name,display_name,working_dir,start_command,enabled,whitelisted) VALUES('a','A','.','x',1,1)")
+        old.execute(
+            "CREATE TABLE managed_services(id INTEGER PRIMARY KEY, name TEXT, display_name TEXT, description TEXT, port INTEGER," +
+                "working_dir TEXT, start_command TEXT, jar_path TEXT, git_repo TEXT, branch TEXT, health_check_url TEXT, env_file TEXT," +
+                "status TEXT, pid INTEGER, enabled INTEGER, whitelisted INTEGER, created_at TEXT, updated_at TEXT)",
+        )
+        old.update(
+            "INSERT INTO managed_services(name,display_name,working_dir,start_command,enabled,whitelisted) VALUES('a','A','.','x',1,1)",
+        )
         repeat(2) { SchemaMigrationRunner(old).migrate() }
         val svc = ManagedServiceRepository(old).findAll().single()
         assertEquals(ProcessManager.NOHUP, svc.processManager)
@@ -339,8 +455,12 @@ class ServiceJobsTest {
         ResourceDatabasePopulator(ClassPathResource("schema.sql")).execute(source)
         old.execute("ALTER TABLE deployment_history DROP COLUMN stage")
         old.update("INSERT INTO managed_services(name,display_name,working_dir,start_command) VALUES('a','A','.','x')")
-        for (status in listOf("SUCCESS", "FAILED", "ROLLED_BACK"))
-            old.update("INSERT INTO deployment_history(service_id,status,error_message) VALUES(1,?,'old reason')", status)
+        for (status in listOf("SUCCESS", "FAILED", "ROLLED_BACK")) {
+            old.update(
+                "INSERT INTO deployment_history(service_id,status,error_message) VALUES(1,?,'old reason')",
+                status,
+            )
+        }
         repeat(2) { SchemaMigrationRunner(old).migrate() }
         val rows = DeploymentRepository(old).findByServiceId(1)
         assertEquals(listOf("ROLLED_BACK", "FAILED", "SUCCESS"), rows.map { it.status.name })

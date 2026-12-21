@@ -17,7 +17,6 @@ class ServiceController(
     private val healthCheckService: HealthCheckService,
     private val serviceSwitch: ServiceSwitch,
 ) {
-
     @GetMapping
     fun list() = svcService.listAll()
 
@@ -25,30 +24,45 @@ class ServiceController(
     fun monitoring() = healthCheckService.results()
 
     @GetMapping("/{id}")
-    fun get(@PathVariable id: Long) = svcService.getById(id)
+    fun get(
+        @PathVariable id: Long,
+    ) = svcService.getById(id)
 
     @PostMapping
-    fun create(@RequestBody body: ManagedService) = svcService.create(body)
+    fun create(
+        @RequestBody body: ManagedService,
+    ) = svcService.create(body)
 
     @PutMapping("/{id}")
-    fun update(@PathVariable id: Long, @RequestBody body: ManagedService) =
-        svcService.update(id, body)
+    fun update(
+        @PathVariable id: Long,
+        @RequestBody body: ManagedService,
+    ) = svcService.update(id, body)
 
     @DeleteMapping("/{id}")
-    fun delete(@PathVariable id: Long): ResponseEntity<Void> {
+    fun delete(
+        @PathVariable id: Long,
+    ): ResponseEntity<Void> {
         svcService.delete(id)
         return ResponseEntity.noContent().build()
     }
 
     @PostMapping("/{id}/start")
-    fun start(@PathVariable id: Long) = svcService.start(id)
+    fun start(
+        @PathVariable id: Long,
+    ) = svcService.start(id)
 
     @PostMapping("/{id}/stop")
-    fun stop(@PathVariable id: Long) = svcService.stop(id)
+    fun stop(
+        @PathVariable id: Long,
+    ) = svcService.stop(id)
 
     /** Answers after the service is healthy under the new process manager, or back under the old one. */
     @PostMapping("/{id}/process-manager")
-    fun switch(@PathVariable id: Long, @RequestParam target: ProcessManager) = serviceSwitch.switch(id, target)
+    fun switch(
+        @PathVariable id: Long,
+        @RequestParam target: ProcessManager,
+    ) = serviceSwitch.switch(id, target)
 
     /** The reason belongs in the response: a port in use, a failed start, another operation running. */
     @ExceptionHandler(IllegalStateException::class, IllegalArgumentException::class)
@@ -56,15 +70,22 @@ class ServiceController(
         ResponseEntity.status(HttpStatus.CONFLICT).body(mapOf("message" to e.message))
 
     @GetMapping("/{id}/health")
-    fun health(@PathVariable id: Long): Map<String, Any> {
+    fun health(
+        @PathVariable id: Long,
+    ): Map<String, Any> {
         val status = healthCheckService.check(id)
         return mapOf("serviceId" to id, "status" to status)
     }
 
-    data class StatusResponse(val status: ServiceStatus, val alive: Boolean)
+    data class StatusResponse(
+        val status: ServiceStatus,
+        val alive: Boolean,
+    )
 
     @GetMapping("/{id}/status")
-    fun status(@PathVariable id: Long): StatusResponse {
+    fun status(
+        @PathVariable id: Long,
+    ): StatusResponse {
         val svc = svcService.getById(id)
         return StatusResponse(svc.status, svcService.isProcessAlive(id))
     }

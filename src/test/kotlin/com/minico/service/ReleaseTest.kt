@@ -4,6 +4,14 @@ import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.minico.domain.*
 import com.minico.repository.DeploymentRepository
 import com.minico.repository.ManagedServiceRepository
+import java.io.File
+import java.nio.file.Files
+import java.time.Duration
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
+import kotlin.system.measureTimeMillis
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.BeforeEach
@@ -17,14 +25,6 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter
-import java.io.File
-import java.nio.file.Files
-import java.time.Duration
-import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import kotlin.concurrent.thread
-import kotlin.system.measureTimeMillis
 
 /** What counts as a successful release, and what happens to one that fails. Real processes, see [LaunchdFixture]. */
 class ReleaseTest {
@@ -32,9 +32,12 @@ class ReleaseTest {
     private val props = fixture.props()
     private val json = jacksonObjectMapper()
     private val messages = CopyOnWriteArrayList<String>()
-    private val alerts = object : MonitoringAlerts(MonitoringSlack(props, json), MonitoringEmail(props)) {
-        override fun send(message: String) { messages += message }
-    }
+    private val alerts =
+        object : MonitoringAlerts(MonitoringSlack(props, json), MonitoringEmail(props)) {
+            override fun send(message: String) {
+                messages += message
+            }
+        }
     private lateinit var jdbc: JdbcTemplate
     private lateinit var repo: ManagedServiceRepository
     private lateinit var history: DeploymentRepository
@@ -66,27 +69,45 @@ class ReleaseTest {
     @AfterEach
     fun tearDown() = fixture.close()
 
-    private fun start(app: LaunchdFixture.App, manager: ProcessManager): Long {
+    private fun start(
+        app: LaunchdFixture.App,
+        manager: ProcessManager,
+    ): Long {
         val id = services.create(app.service()).id
         repo.finishSwitch(id, manager)
         services.start(id)
         return id
     }
 
-    private fun await(id: Long, open: (Long, SseEmitter) -> Unit): DeploymentHistory {
+    private fun await(
+        id: Long,
+        open: (Long, SseEmitter) -> Unit,
+    ): DeploymentHistory {
         val done = CountDownLatch(1)
-        open(id, object : SseEmitter() { override fun complete() = done.countDown() })
+        open(
+            id,
+            object : SseEmitter() {
+                override fun complete() = done.countDown()
+            },
+        )
         assertTrue(done.await(90, TimeUnit.SECONDS))
         return history.findById(id)!!
     }
 
-    private fun DeploymentHistory.expect(status: DeploymentStatus, stage: ReleaseStage?, vararg text: String): DeploymentHistory {
+    private fun DeploymentHistory.expect(
+        status: DeploymentStatus,
+        stage: ReleaseStage?,
+        vararg text: String,
+    ): DeploymentHistory {
         assertEquals(status to stage, this.status to this.stage, errorMessage)
         for (part in text) assertTrue(part in errorMessage!!, errorMessage)
         return this
     }
 
-    private fun LaunchdFixture.App.assertRuns(id: Long, version: String): Long {
+    private fun LaunchdFixture.App.assertRuns(
+        id: Long,
+        version: String,
+    ): Long {
         val svc = services.getById(id)
         awaitVersion(version, svc.pid!!)
         assertEquals(listOf(svc.pid), copies())
@@ -96,17 +117,31 @@ class ReleaseTest {
 
     @ParameterizedTest
     @CsvSource("GRADLE,NOHUP", "NPM,LAUNCHD")
-    fun outcomes(tool: BuildTool, manager: ProcessManager) {
+    fun outcomes(
+        tool: BuildTool,
+        manager: ProcessManager,
+    ) {
         props.launchd.crashLimit = 1 // a single exit counted during a release would stop the service
         val app = fixture.App(tool)
         val id = start(app, manager)
+
         fun deploy(version: String): DeploymentHistory {
             app.version(version)
             return await(deployer.deploy(id), deployer::streamDeployment)
         }
+
         fun rollout() = await(deployer.rollout(id), deployer::streamRollout)
+
         fun rollback() = await(deployer.rollback(id), deployer::streamRollback)
-        val watching = thread { runCatching { while (true) { monitor.check(); Thread.sleep(200) } } }
+        val watching =
+            thread {
+                runCatching {
+                    while (true) {
+                        monitor.check()
+                        Thread.sleep(200)
+                    }
+                }
+            }
         try {
             app.assertRuns(id, "A")
             val slow = deploy("slow").expect(DeploymentStatus.SUCCESS, null)
@@ -119,7 +154,12 @@ class ReleaseTest {
 
             deploy("bad").expect(DeploymentStatus.FAILED, ReleaseStage.RESTORED, "시작 직후 종료", "복원했고 정상 실행을 확인")
             app.assertRuns(id, "slow")
-            val elapsed = measureTimeMillis { deploy("dies").expect(DeploymentStatus.FAILED, ReleaseStage.RESTORED, "정상 확인 전에 종료") }
+            val elapsed =
+                measureTimeMillis {
+                    deploy(
+                        "dies",
+                    ).expect(DeploymentStatus.FAILED, ReleaseStage.RESTORED, "정상 확인 전에 종료")
+                }
             assertTrue(elapsed < 20_000, "an exit must end the wait at once, took $elapsed ms")
             app.assertRuns(id, "slow")
 
@@ -179,9 +219,10 @@ class ReleaseTest {
         val other = ProcessBuilder("/bin/sleep", "60").start()
         try {
             assertTrue(health.isHealthy(services.getById(id)))
-            val error = assertThrows<IllegalStateException> {
-                verification.await(services.getById(id), other.pid(), Duration.ofSeconds(2))
-            }
+            val error =
+                assertThrows<IllegalStateException> {
+                    verification.await(services.getById(id), other.pid(), Duration.ofSeconds(2))
+                }
             assertTrue("다른 프로세스가 사용 중: PID ${services.getById(id).pid}" in error.message!!, error.message)
         } finally {
             other.destroyForcibly().waitFor()
@@ -194,12 +235,17 @@ class ReleaseTest {
         val app = fixture.App(BuildTool.NPM)
         val id = start(app, ProcessManager.LAUNCHD)
         val first = app.assertRuns(id, "A")
-        fun interrupted(stage: ReleaseStage?, change: (ReleaseFiles) -> Unit): Long {
+
+        fun interrupted(
+            stage: ReleaseStage?,
+            change: (ReleaseFiles) -> Unit,
+        ): Long {
             val release = deployer.deploy(id)
             if (stage != null) history.updateStage(release, stage)
             change(ReleaseFiles(repo.findById(id)!!, props.releasesDir))
             return release
         }
+
         fun resume(release: Long): DeploymentHistory {
             restartMinico()
             deployer.restoreInterrupted()
@@ -210,26 +256,50 @@ class ReleaseTest {
             assertTrue(waitUntil(5_000) { !fixture.root.resolve("releases/fixture/.current").exists() })
             return history.findById(release)!!
         }
-        fun build(version: String) { app.version(version); LaunchdFixture.command("sh", "build.sh", dir = app.work) }
+
+        fun build(version: String) {
+            app.version(version)
+            LaunchdFixture.command("sh", "build.sh", dir = app.work)
+        }
 
         resume(interrupted(null) {}).expect(DeploymentStatus.FAILED, null, "시작되기 전에")
-        resume(interrupted(ReleaseStage.PREPARING) { it.capture(); build("B") }).expect(DeploymentStatus.FAILED, ReleaseStage.KEPT)
+        resume(
+            interrupted(ReleaseStage.PREPARING) {
+                it.capture()
+                build("B")
+            },
+        ).expect(DeploymentStatus.FAILED, ReleaseStage.KEPT)
         assertEquals(first, app.assertRuns(id, "A"))
         assertEquals("A", app.work.resolve(".next/BUILD_ID").readText())
 
         // The unchecked new version runs already.
-        resume(interrupted(ReleaseStage.REPLACING) { it.capture(); build("B"); services.start(id) })
-            .expect(DeploymentStatus.FAILED, ReleaseStage.RESTORED)
+        resume(
+            interrupted(ReleaseStage.REPLACING) {
+                it.capture()
+                build("B")
+                services.start(id)
+            },
+        ).expect(DeploymentStatus.FAILED, ReleaseStage.RESTORED)
         app.assertRuns(id, "A")
 
         // Filed as the previous version, so the new one had passed its check.
-        resume(interrupted(ReleaseStage.REPLACING) { it.capture(); build("B"); it.commit(it.live!!) {} }).expect(DeploymentStatus.SUCCESS, null)
+        resume(
+            interrupted(ReleaseStage.REPLACING) {
+                it.capture()
+                build("B")
+                it.commit(it.live!!) {}
+            },
+        ).expect(DeploymentStatus.SUCCESS, null)
         app.assertRuns(id, "B")
         assertTrue(messages.isEmpty())
 
         app.mode.writeText("crash")
-        resume(interrupted(ReleaseStage.REPLACING) { it.capture(); services.stopForRelease(id) })
-            .expect(DeploymentStatus.FAILED, ReleaseStage.DOWN, "서비스가 중단된 상태")
+        resume(
+            interrupted(ReleaseStage.REPLACING) {
+                it.capture()
+                services.stopForRelease(id)
+            },
+        ).expect(DeploymentStatus.FAILED, ReleaseStage.DOWN, "서비스가 중단된 상태")
         assertEquals(1, messages.size)
     }
 
@@ -238,8 +308,26 @@ class ReleaseTest {
     fun npmVersionsIncludeDependenciesAndSource() {
         val upstream = fixture.root.resolve("upstream").apply { mkdir() }
         val work = fixture.root.resolve("clone")
-        fun git(dir: File, vararg args: String) = LaunchdFixture.command("git", "-c", "user.name=Test", "-c", "user.email=test@example.org",
-            "-c", "commit.gpgsign=false", *args, dir = dir).let { (exit, output) -> assertEquals(0, exit, output); output.trim() }
+
+        fun git(
+            dir: File,
+            vararg args: String,
+        ) = LaunchdFixture
+            .command(
+                "git",
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.org",
+                "-c",
+                "commit.gpgsign=false",
+                *args,
+                dir = dir,
+            ).let { (exit, output) ->
+                assertEquals(0, exit, output)
+                output.trim()
+            }
+
         fun publish(version: String) {
             upstream.resolve("next.config.js").writeText(version)
             upstream.resolve("package-lock.json").writeText(version)
@@ -247,6 +335,7 @@ class ReleaseTest {
             git(upstream, "add", "-A")
             git(upstream, "commit", "-q", "-m", version)
         }
+
         fun build(version: String) {
             work.resolve("node_modules/dep").mkdirs()
             work.resolve("node_modules/dep/index.js").writeText(version)
@@ -258,14 +347,34 @@ class ReleaseTest {
         publish("A")
         git(fixture.root, "clone", "-q", upstream.path, work.path)
         build("A")
-        val outside = fixture.root.resolve("linked").apply { mkdir(); resolve("keep").writeText("x") }
+        val outside =
+            fixture.root.resolve("linked").apply {
+                mkdir()
+                resolve("keep").writeText("x")
+            }
         Files.createSymbolicLink(work.resolve("node_modules/linked").toPath(), outside.toPath())
         work.resolve("local.txt").writeText("untracked")
 
-        val files = ReleaseFiles(ManagedService(name = "app", displayName = "App", workingDir = work.path, startCommand = "x",
-            buildTool = BuildTool.NPM), props.releasesDir)
+        val files =
+            ReleaseFiles(
+                ManagedService(
+                    name = "app",
+                    displayName = "App",
+                    workingDir = work.path,
+                    startCommand = "x",
+                    buildTool = BuildTool.NPM,
+                ),
+                props.releasesDir,
+            )
+
         fun assertVersion(version: String) {
-            for (file in listOf("next.config.js", "package-lock.json", "only-$version", "node_modules/dep/index.js", ".next/BUILD_ID")) {
+            for (file in listOf(
+                "next.config.js",
+                "package-lock.json",
+                "only-$version",
+                "node_modules/dep/index.js",
+                ".next/BUILD_ID",
+            )) {
                 assertEquals(version, work.resolve(file).readText(), file)
             }
             assertTrue(Files.isSymbolicLink(work.resolve("node_modules/linked").toPath()))
@@ -274,6 +383,7 @@ class ReleaseTest {
             assertTrue(work.list()!!.none { it.startsWith(".release-") })
             assertTrue(outside.resolve("keep").exists() && work.resolve("local.txt").exists())
         }
+
         fun update() {
             git(work, "pull", "-q", "origin", "main")
             build("B")

@@ -2,20 +2,6 @@ package com.minico.service
 
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.minico.config.MinicoProperties
-import org.bson.BsonBoolean
-import org.bson.BsonDocument
-import org.bson.BsonString
-import org.bson.RawBsonDocument
-import org.bson.codecs.BsonDocumentCodec
-import org.junit.jupiter.api.AfterEach
-import org.junit.jupiter.api.Assertions.*
-import org.junit.jupiter.api.BeforeEach
-import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.io.TempDir
-import org.springframework.core.io.ClassPathResource
-import org.springframework.jdbc.core.JdbcTemplate
-import org.springframework.jdbc.datasource.SingleConnectionDataSource
-import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -33,6 +19,20 @@ import java.time.LocalDateTime
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.zip.GZIPOutputStream
 import kotlin.io.path.*
+import org.bson.BsonBoolean
+import org.bson.BsonDocument
+import org.bson.BsonString
+import org.bson.RawBsonDocument
+import org.bson.codecs.BsonDocumentCodec
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Assertions.*
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import org.springframework.core.io.ClassPathResource
+import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.jdbc.datasource.SingleConnectionDataSource
+import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator
 
 /** Uses a fake docker command and temporary files only. Alerts are recorded instead of sent. */
 class BackupServiceTest {
@@ -41,14 +41,22 @@ class BackupServiceTest {
     private val jdbc = JdbcTemplate(db)
     private val sent = CopyOnWriteArrayList<String>()
     private val services = mutableListOf<BackupService>()
-    private val alerts = MinicoProperties().let { off ->
-        object : MonitoringAlerts(MonitoringSlack(off, jacksonObjectMapper()), MonitoringEmail(off)) {
-            override fun send(message: String) { sent += message }
+    private val alerts =
+        MinicoProperties().let { off ->
+            object : MonitoringAlerts(MonitoringSlack(off, jacksonObjectMapper()), MonitoringEmail(off)) {
+                override fun send(message: String) {
+                    sent += message
+                }
+            }
         }
-    }
     private val dir get() = temp.resolve("private/backups")
     private val dump get() = temp.resolve("dump")
-    private val calls get() = temp.resolve("calls").takeIf { it.exists() }?.readLines()?.size ?: 0
+    private val calls get() =
+        temp
+            .resolve("calls")
+            .takeIf { it.exists() }
+            ?.readLines()
+            ?.size ?: 0
     private var now = at("2026-12-19T09:00")
 
     private fun at(local: String): Instant = LocalDateTime.parse(local).atZone(BackupFiles.ZONE).toInstant()
@@ -74,21 +82,25 @@ class BackupServiceTest {
     }
 
     private fun service(configure: MinicoProperties.BackupProps.() -> Unit = {}): BackupService {
-        val props = MinicoProperties().apply {
-            backup.enabled = true
-            backup.dir = dir.toString()
-            backup.timeout = Duration.ofSeconds(20)
-            backup.dockerCommand = temp.resolve("docker").toString()
-            backup.mongoContainer = "fake"
-            backup.mongoDatabase = "bookview"
-            backup.configure()
-        }
-        return BackupService(props, jdbc, alerts).also {
-            it.clock = object : Clock() {
-                override fun instant() = now
-                override fun getZone() = BackupFiles.ZONE
-                override fun withZone(zone: java.time.ZoneId) = this
+        val props =
+            MinicoProperties().apply {
+                backup.enabled = true
+                backup.dir = dir.toString()
+                backup.timeout = Duration.ofSeconds(20)
+                backup.dockerCommand = temp.resolve("docker").toString()
+                backup.mongoContainer = "fake"
+                backup.mongoDatabase = "bookview"
+                backup.configure()
             }
+        return BackupService(props, jdbc, alerts).also {
+            it.clock =
+                object : Clock() {
+                    override fun instant() = now
+
+                    override fun getZone() = BackupFiles.ZONE
+
+                    override fun withZone(zone: java.time.ZoneId) = this
+                }
             services += it
         }
     }
@@ -112,10 +124,28 @@ class BackupServiceTest {
         }
     }
 
-    private fun names() = if (dir.exists()) dir.listDirectoryEntries().map { it.name }.filter { it != ".lock" }.sorted() else emptyList()
+    private fun names() =
+        if (dir.exists()) {
+            dir
+                .listDirectoryEntries()
+                .map {
+                    it.name
+                }.filter { it != ".lock" }
+                .sorted()
+        } else {
+            emptyList()
+        }
+
     private fun BackupService.only() = overview().backups.single()
-    private fun put(name: String) = dir.createDirectories(PosixFilePermissions.asFileAttribute(
-        PosixFilePermissions.fromString("rwx------"))).resolve(name).also { it.writeText("old") }
+
+    private fun put(name: String) =
+        dir
+            .createDirectories(
+                PosixFilePermissions.asFileAttribute(
+                    PosixFilePermissions.fromString("rwx------"),
+                ),
+            ).resolve(name)
+            .also { it.writeText("old") }
 
     @Test
     fun successIsPrivateAndReported() {
@@ -125,7 +155,12 @@ class BackupServiceTest {
         assertEquals(listOf("bookview-20261219-090000.archive.gz"), names())
         assertArrayEquals(dump.readBytes(), dir.resolve(names().single()).readBytes())
         assertEquals("rwx------", PosixFilePermissions.toString(dir.getPosixFilePermissions()))
-        for (file in dir.listDirectoryEntries()) assertEquals("rw-------", PosixFilePermissions.toString(file.getPosixFilePermissions()))
+        for (file in dir.listDirectoryEntries()) {
+            assertEquals(
+                "rw-------",
+                PosixFilePermissions.toString(file.getPosixFilePermissions()),
+            )
+        }
         assertEquals(BackupStatus("bookview", "OK", now.toEpochMilli(), dump.fileSize(), null), service.only())
         assertTrue(sent.isEmpty())
     }
@@ -199,19 +234,20 @@ class BackupServiceTest {
     @Test
     fun suspiciousDumpsAreRejected() {
         val whole = archive()
-        val bad = mapOf(
-            "empty" to ByteArray(0),
-            "not gzip" to whole,
-            "truncated gzip" to gzip(whole).let { it.copyOf(it.size - 5) },
-            "half gzip" to gzip(whole).let { it.copyOf(it.size / 2) },
-            "corrupt gzip" to gzip(whole).also { it[it.size - 6] = (it[it.size - 6] + 1).toByte() },
-            "empty gzip" to gzip(ByteArray(0)),
-            "other content" to gzip("no archive, just some text".toByteArray()),
-            "truncated archive" to gzip(whole.copyOf(whole.size - 10)),
-            "collection without end" to gzip(archive(finished = false)),
-            "other database" to gzip(archive(database = "other")),
-            "no documents" to gzip(archive(documents = 0)),
-        )
+        val bad =
+            mapOf(
+                "empty" to ByteArray(0),
+                "not gzip" to whole,
+                "truncated gzip" to gzip(whole).let { it.copyOf(it.size - 5) },
+                "half gzip" to gzip(whole).let { it.copyOf(it.size / 2) },
+                "corrupt gzip" to gzip(whole).also { it[it.size - 6] = (it[it.size - 6] + 1).toByte() },
+                "empty gzip" to gzip(ByteArray(0)),
+                "other content" to gzip("no archive, just some text".toByteArray()),
+                "truncated archive" to gzip(whole.copyOf(whole.size - 10)),
+                "collection without end" to gzip(archive(finished = false)),
+                "other database" to gzip(archive(database = "other")),
+                "no documents" to gzip(archive(documents = 0)),
+            )
         val service = service()
         for ((label, bytes) in bad) {
             dump.writeBytes(bytes)
@@ -236,7 +272,12 @@ class BackupServiceTest {
         assertEquals(1, calls, "two backups at once")
         assertEquals("Dump timed out", service.only().reason)
         assertEquals(emptyList<String>(), names())
-        val child = temp.resolve("child").readText().trim().toLong()
+        val child =
+            temp
+                .resolve("child")
+                .readText()
+                .trim()
+                .toLong()
         await { ProcessHandle.of(child).map { !it.isAlive }.orElse(true) }
     }
 
@@ -283,9 +324,18 @@ class BackupServiceTest {
     @Test
     fun retentionKeepsThirtyDaysAndForeignFiles() {
         now = at("2026-12-31T03:30")
-        val kept = listOf("bookview-20261201-033000.archive.gz", "bookview-20261215-033000.archive.gz",
-            "bookview-20261001-033000.archive.gz.bak", "bookview-20261001.archive.gz", "xbookview-20261001-033000.archive.gz",
-            "bookview-20261001-033000.db", "tasky-20261001-033000.db", "bookview-20261399-033000.archive.gz", "notes.txt")
+        val kept =
+            listOf(
+                "bookview-20261201-033000.archive.gz",
+                "bookview-20261215-033000.archive.gz",
+                "bookview-20261001-033000.archive.gz.bak",
+                "bookview-20261001.archive.gz",
+                "xbookview-20261001-033000.archive.gz",
+                "bookview-20261001-033000.db",
+                "tasky-20261001-033000.db",
+                "bookview-20261399-033000.archive.gz",
+                "notes.txt",
+            )
         kept.forEach { put(it) }
         put("bookview-20261201-032959.archive.gz")
         put("bookview-20261001-033000.archive.gz")
@@ -307,8 +357,10 @@ class BackupServiceTest {
 
     @Test
     fun unsafeDirectoriesAreRefused() {
-        val open = temp.resolve("open").createDirectory(
-            PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwxr-x---")))
+        val open =
+            temp.resolve("open").createDirectory(
+                PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwxr-x---")),
+            )
         val link = temp.resolve("link").createSymbolicLinkPointingTo(open)
         temp.resolve("repo/.git").createDirectories()
         for (path in listOf(open, link, temp.resolve("repo/backups"))) {
@@ -327,8 +379,20 @@ class BackupServiceTest {
 
     @Test
     fun brokenSettingsDoNotStopMinico() {
-        assertTrue(service { mongoContainer = "" }.apply { tickAndWait() }.overview().backups.isEmpty())
-        assertTrue(service { mongoDatabase = "../x" }.apply { tickAndWait() }.overview().backups.isEmpty())
+        assertTrue(
+            service { mongoContainer = "" }
+                .apply { tickAndWait() }
+                .overview()
+                .backups
+                .isEmpty(),
+        )
+        assertTrue(
+            service { mongoDatabase = "../x" }
+                .apply { tickAndWait() }
+                .overview()
+                .backups
+                .isEmpty(),
+        )
         service { dockerCommand = "/missing/docker" }.run {
             tickAndWait()
             assertEquals("Docker command cannot be started", only().reason)
@@ -351,7 +415,10 @@ class BackupServiceTest {
             service.tickAndWait()
             assertEquals(listOf("FAILED", "OK"), service.overview().backups.map { it.state })
             assertEquals(listOf("tasky-20261219-090000.db"), names())
-            assertEquals("rw-------", PosixFilePermissions.toString(dir.resolve(names().single()).getPosixFilePermissions()))
+            assertEquals(
+                "rw-------",
+                PosixFilePermissions.toString(dir.resolve(names().single()).getPosixFilePermissions()),
+            )
         }
         val copy = Files.copy(dir.resolve(names().single()), temp.resolve("copy.db"))
         DriverManager.getConnection("jdbc:sqlite:$copy").use { connection ->
@@ -364,7 +431,11 @@ class BackupServiceTest {
     @Test
     fun unusableSqliteFilesAreRejected() {
         val source = temp.resolve("tasky.db")
-        val service = service { mongoDatabase = ""; sqlite = mapOf("tasky" to source.toString()) }
+        val service =
+            service {
+                mongoDatabase = ""
+                sqlite = mapOf("tasky" to source.toString())
+            }
         service.tickAndWait()
         assertEquals("SQLite file does not exist", service.only().reason)
         assertFalse(source.exists(), "the source was created")
@@ -389,15 +460,37 @@ class BackupServiceTest {
         assertFalse("--password" in command || "--username" in command || "--uri" in command)
     }
 
-    private fun gzip(bytes: ByteArray) = ByteArrayOutputStream().also { out -> GZIPOutputStream(out).use { it.write(bytes) } }.toByteArray()
+    private fun gzip(bytes: ByteArray) =
+        ByteArrayOutputStream()
+            .also { out ->
+                GZIPOutputStream(out).use {
+                    it.write(bytes)
+                }
+            }.toByteArray()
 
     /** Same layout as `mongodump --archive`. */
-    private fun archive(database: String = "bookview", documents: Int = 3, finished: Boolean = true): ByteArray {
+    private fun archive(
+        database: String = "bookview",
+        documents: Int = 3,
+        finished: Boolean = true,
+    ): ByteArray {
         val out = ByteArrayOutputStream()
-        fun int(value: Int) = out.write(ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(value).array())
+
+        fun int(value: Int) =
+            out.write(
+                ByteBuffer
+                    .allocate(4)
+                    .order(ByteOrder.LITTLE_ENDIAN)
+                    .putInt(value)
+                    .array(),
+            )
+
         fun write(vararg fields: Pair<String, Any>) {
             val document = BsonDocument()
-            for ((key, value) in fields) document[key] = if (value is Boolean) BsonBoolean(value) else BsonString(value.toString())
+            for ((key, value) in fields) {
+                document[key] =
+                    if (value is Boolean) BsonBoolean(value) else BsonString(value.toString())
+            }
             val buffer = RawBsonDocument(document, BsonDocumentCodec()).byteBuffer
             out.write(buffer.array(), buffer.position(), buffer.remaining())
         }

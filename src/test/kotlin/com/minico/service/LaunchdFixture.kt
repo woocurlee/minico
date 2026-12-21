@@ -3,13 +3,13 @@ package com.minico.service
 import com.minico.config.MinicoProperties
 import com.minico.domain.BuildTool
 import com.minico.domain.ManagedService
-import org.junit.jupiter.api.Assertions.*
-import org.junit.jupiter.api.Assumptions.assumeTrue
 import java.io.File
 import java.net.ServerSocket
 import java.nio.file.Files
 import java.time.Duration
 import java.util.UUID
+import org.junit.jupiter.api.Assertions.*
+import org.junit.jupiter.api.Assumptions.assumeTrue
 
 /**
  * Real launchd jobs under a unique label prefix, with all files in a temporary directory. [close] unloads
@@ -26,18 +26,19 @@ class LaunchdFixture : AutoCloseable {
         Runtime.getRuntime().addShutdownHook(cleanup)
     }
 
-    fun props() = MinicoProperties().apply {
-        dataDir = root.resolve("data").path
-        logDir = root.resolve("logs").path
-        releasesDir = root.resolve("releases").path
-        launchd.labelPrefix = prefix
-        launchd.agentsDir = root.resolve("agents").path
-        launchd.restartThrottle = Duration.ofSeconds(1)
-        launchd.exitTimeout = Duration.ofSeconds(10)
-        launchd.switchTimeout = Duration.ofSeconds(20)
-        deployment.healthTimeout = Duration.ofSeconds(20)
-        deployment.minUptime = Duration.ofSeconds(1)
-    }
+    fun props() =
+        MinicoProperties().apply {
+            dataDir = root.resolve("data").path
+            logDir = root.resolve("logs").path
+            releasesDir = root.resolve("releases").path
+            launchd.labelPrefix = prefix
+            launchd.agentsDir = root.resolve("agents").path
+            launchd.restartThrottle = Duration.ofSeconds(1)
+            launchd.exitTimeout = Duration.ofSeconds(10)
+            launchd.switchTimeout = Duration.ofSeconds(20)
+            deployment.healthTimeout = Duration.ofSeconds(20)
+            deployment.minUptime = Duration.ofSeconds(1)
+        }
 
     /**
      * A small HTTP server in Java or Node whose behaviour comes from files: `version` (built in), `mode`
@@ -45,20 +46,30 @@ class LaunchdFixture : AutoCloseable {
      * Versions: "bad" exits at once, "dies" after 3 seconds without listening, "slow" listens after 3 seconds,
      * "sick" fails the health check, "fail" does not build. It records its environment.
      */
-    inner class App(val tool: BuildTool, val name: String = "fixture") {
+    inner class App(
+        val tool: BuildTool,
+        val name: String = "fixture",
+    ) {
         val work = root.resolve("work $name").apply { mkdir() }
         val port = ServerSocket(0).use { it.localPort }
         val mode = work.resolve("mode").apply { writeText("ok") }
-        val env = work.resolve("app.env").apply {
-            writeText("APP_PORT=$port\n# FX_NO=1\nFX_SPACES=\"two  words \"\nFX_QUOTE=it's \"fine\"\nFX_SPECIAL=\$HOME `id` \$(id) & <x> | ; * \\ ! %s 한글\nfx.dotted.name='dotted secret'\nFX_EMPTY=\n")
-        }
+        val env =
+            work.resolve("app.env").apply {
+                writeText(
+                    "APP_PORT=$port\n# FX_NO=1\nFX_SPACES=\"two  words \"\nFX_QUOTE=it's \"fine\"\nFX_SPECIAL=\$HOME `id` \$(id) & <x> | ; * \\ ! %s 한글\nfx.dotted.name='dotted secret'\nFX_EMPTY=\n",
+                )
+            }
         private val jar = work.resolve("build/libs/app.jar")
         val npm = tool == BuildTool.NPM
 
         init {
             if (npm) {
-                work.resolve("package.json").writeText("""{"name":"fixture","version":"1.0.0","scripts":{"build":"sh build.sh"}}""")
-                work.resolve("app.js").writeText("""
+                work
+                    .resolve(
+                        "package.json",
+                    ).writeText("""{"name":"fixture","version":"1.0.0","scripts":{"build":"sh build.sh"}}""")
+                work.resolve("app.js").writeText(
+                    """
                     const fs = require('fs'), v = fs.readFileSync(__dirname + '/BUILD_ID', 'utf8'), mode = () => fs.readFileSync('mode', 'utf8')
                     if (v === 'bad' || mode() === 'crash') process.exit(3)
                     fs.writeFileSync('env.out', Object.keys(process.env).filter(k => /^fx/i.test(k)).sort().map(k => k + '=' + process.env[k] + '\n').join(''))
@@ -68,14 +79,18 @@ class LaunchdFixture : AutoCloseable {
                     else setTimeout(() => require('http').createServer((q, r) => { r.statusCode = v === 'sick' || ['sick', 'sick:' + v].includes(mode()) ? 503 : 200; r.end(JSON.stringify({status: 'UP', version: v, pid: process.pid})) })
                         .listen(+process.env.APP_PORT, '127.0.0.1'), v === 'slow' ? 3000 : 0)
                     process.on('SIGTERM', () => setTimeout(() => { fs.appendFileSync('graceful', process.pid + '\n'); process.exit(0) }, 300))
-                """.trimIndent())
-                work.resolve("build.sh").writeText("""
+                    """.trimIndent(),
+                )
+                work.resolve("build.sh").writeText(
+                    """
                     while [ -f gate ]; do touch waiting; sleep 0.1; done
                     mkdir -p .next && cp app.js .next/app.js && cp version .next/BUILD_ID
                     test "${'$'}(cat version)" != fail
-                """.trimIndent())
+                    """.trimIndent(),
+                )
             } else {
-                work.resolve("Main.java").writeText("""
+                work.resolve("Main.java").writeText(
+                    """
                     import java.nio.file.*;
                     import com.sun.net.httpserver.*;
                     public class Main {
@@ -104,41 +119,100 @@ class LaunchdFixture : AutoCloseable {
                             Runtime.getRuntime().addShutdownHook(new Thread(() -> { try { Thread.sleep(300); append("graceful"); } catch (Exception e) { } }));
                         }
                     }
-                """.trimIndent())
+                    """.trimIndent(),
+                )
                 run("javac", "--release", "17", "Main.java")
                 work.resolve("gradlew").apply {
-                    writeText("#!/bin/sh\nset -e\nwhile [ -f gate ]; do touch waiting; sleep 0.1; done\nmkdir -p build/libs\n" +
-                        "jar --create --date=2024-01-01T00:00:00Z --file=build/libs/app.jar --main-class=Main Main*.class version\n" +
-                        "test \"\$(cat version)\" != fail\n")
+                    writeText(
+                        "#!/bin/sh\nset -e\nwhile [ -f gate ]; do touch waiting; sleep 0.1; done\nmkdir -p build/libs\n" +
+                            "jar --create --date=2024-01-01T00:00:00Z --file=build/libs/app.jar --main-class=Main Main*.class version\n" +
+                            "test \"\$(cat version)\" != fail\n",
+                    )
                     setExecutable(true)
                 }
             }
             version("A")
             run("git", "init", "-q", "-b", "main")
-            run("git", "-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-q", "--allow-empty", "--no-gpg-sign", "-m", "fixture")
+            run(
+                "git",
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.org",
+                "commit",
+                "-q",
+                "--allow-empty",
+                "--no-gpg-sign",
+                "-m",
+                "fixture",
+            )
             run("git", "remote", "add", "origin", ".")
             run("sh", if (npm) "build.sh" else "gradlew")
         }
 
         fun version(v: String) = work.resolve("version").writeText(v)
-        private fun run(vararg args: String) = command(*args, dir = work).let { (exit, output) -> assertEquals(0, exit, output) }
 
-        fun service() = ManagedService(name = name, displayName = "Fixture $name", workingDir = work.path, port = port, buildTool = tool,
-            startCommand = if (npm) "node .next/app.js $token-$name" else "java -Xmx64m -jar build/libs/app.jar $token-$name",
-            jarPath = jar.path.takeIf { !npm }, envFile = env.path, healthCheckUrl = "http://127.0.0.1:$port/health")
+        private fun run(vararg args: String) =
+            command(*args, dir = work).let { (exit, output) -> assertEquals(0, exit, output) }
+
+        fun service() =
+            ManagedService(
+                name = name,
+                displayName = "Fixture $name",
+                workingDir = work.path,
+                port = port,
+                buildTool = tool,
+                startCommand = if (npm) "node .next/app.js $token-$name" else "java -Xmx64m -jar build/libs/app.jar $token-$name",
+                jarPath = jar.path.takeIf { !npm },
+                envFile = env.path,
+                healthCheckUrl = "http://127.0.0.1:$port/health",
+            )
 
         /** PIDs of all running copies, however they were started. */
         fun copies() = pids("$token-$name")
-        fun response(): String? = runCatching {
-            java.net.URI("http://127.0.0.1:$port/").toURL().openConnection().apply { connectTimeout = 500; readTimeout = 1000 }
-                .getInputStream().bufferedReader().readText()
-        }.getOrNull()
-        fun awaitVersion(v: String, pid: Long) = assertTrue(waitUntil(15_000) { response()?.contains("\"version\":\"$v\",\"pid\":$pid}") == true },
-            "expected $v with $pid, got ${response()}")
-        fun graceful() = work.resolve("graceful").takeIf { it.exists() }?.readLines().orEmpty().map { it.toLong() }
+
+        fun response(): String? =
+            runCatching {
+                java.net
+                    .URI("http://127.0.0.1:$port/")
+                    .toURL()
+                    .openConnection()
+                    .apply {
+                        connectTimeout = 500
+                        readTimeout =
+                            1000
+                    }.getInputStream()
+                    .bufferedReader()
+                    .readText()
+            }.getOrNull()
+
+        fun awaitVersion(
+            v: String,
+            pid: Long,
+        ) = assertTrue(
+            waitUntil(15_000) {
+                response()?.contains("\"version\":\"$v\",\"pid\":$pid}") ==
+                    true
+            },
+            "expected $v with $pid, got ${response()}",
+        )
+
+        fun graceful() =
+            work
+                .resolve("graceful")
+                .takeIf { it.exists() }
+                ?.readLines()
+                .orEmpty()
+                .map { it.toLong() }
     }
 
-    fun labels() = command("/bin/launchctl", "list").second.lines().map { it.substringAfterLast('\t') }.filter { it.startsWith(prefix) }
+    fun labels() =
+        command("/bin/launchctl", "list")
+            .second
+            .lines()
+            .map {
+                it.substringAfterLast('\t')
+            }.filter { it.startsWith(prefix) }
 
     private fun clean() {
         root.resolve("agents").deleteRecursively()
@@ -160,12 +234,18 @@ class LaunchdFixture : AutoCloseable {
     companion object {
         fun uid() = command("/usr/bin/id", "-u").second.trim()
 
-        fun command(vararg args: String, dir: File? = null): Pair<Int, String> {
+        fun command(
+            vararg args: String,
+            dir: File? = null,
+        ): Pair<Int, String> {
             val process = ProcessBuilder(*args).directory(dir).redirectErrorStream(true).start()
             val output = process.inputStream.bufferedReader().readText()
             return process.waitFor() to output
         }
 
-        private fun pids(text: String) = command("/usr/bin/pgrep", "-f", text).second.lines().mapNotNull { it.trim().toLongOrNull() }
+        private fun pids(text: String) =
+            command("/usr/bin/pgrep", "-f", text).second.lines().mapNotNull {
+                it.trim().toLongOrNull()
+            }
     }
 }

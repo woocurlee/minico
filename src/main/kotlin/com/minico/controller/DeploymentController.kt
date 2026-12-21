@@ -15,7 +15,6 @@ class DeploymentController(
     private val deploymentService: DeploymentService,
     private val deploymentRepo: DeploymentRepository,
 ) {
-
     @GetMapping("/{serviceId}/history")
     fun history(
         @PathVariable serviceId: Long,
@@ -43,7 +42,9 @@ class DeploymentController(
     }
 
     @PostMapping("/{serviceId}/rollout")
-    fun rollout(@PathVariable serviceId: Long): Map<String, Any> {
+    fun rollout(
+        @PathVariable serviceId: Long,
+    ): Map<String, Any> {
         val deploymentId = deploymentService.rollout(serviceId)
         return mapOf("deploymentId" to deploymentId)
     }
@@ -60,7 +61,9 @@ class DeploymentController(
     }
 
     @PostMapping("/{serviceId}/rollback")
-    fun rollback(@PathVariable serviceId: Long): Map<String, Any> {
+    fun rollback(
+        @PathVariable serviceId: Long,
+    ): Map<String, Any> {
         val rollbackId = deploymentService.rollback(serviceId)
         return mapOf("deploymentId" to rollbackId)
     }
@@ -82,7 +85,10 @@ class DeploymentController(
         ResponseEntity.status(HttpStatus.CONFLICT).body(mapOf("message" to e.message))
 
     /** Access is granted per service ID in the path, so the deployment has to match it. */
-    private fun requireOwnedBy(serviceId: Long, deploymentId: Long) {
+    private fun requireOwnedBy(
+        serviceId: Long,
+        deploymentId: Long,
+    ) {
         if (deploymentRepo.findById(deploymentId)?.serviceId != serviceId) {
             throw ResponseStatusException(HttpStatus.NOT_FOUND)
         }

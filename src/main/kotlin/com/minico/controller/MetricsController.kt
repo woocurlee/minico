@@ -5,8 +5,9 @@ import org.springframework.web.bind.annotation.*
 
 @RestController
 @RequestMapping("/api/metrics")
-class MetricsController(private val metricsService: RequestMetricsService) {
-
+class MetricsController(
+    private val metricsService: RequestMetricsService,
+) {
     @GetMapping("/{serviceName}")
     fun summary(
         @PathVariable serviceName: String,

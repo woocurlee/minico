@@ -24,15 +24,19 @@ enum class DeploymentStatus { PENDING, RUNNING, SUCCESS, FAILED, ROLLED_BACK }
 enum class ReleaseStage {
     /** Files may be changing, but the old process has not been touched. */
     PREPARING,
+
     /** The old process is being replaced. */
     REPLACING,
 
     /** The previous version ran on without interruption. */
     KEPT,
+
     /** The previous version was started again and passed its check. */
     RESTORED,
+
     /** The service was not running before the release and is not running now. */
     STOPPED,
+
     /** The service did not become healthy again. */
     DOWN,
 }

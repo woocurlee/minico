@@ -1,9 +1,9 @@
 package com.minico.service
 
 import com.minico.config.MinicoProperties
-import org.springframework.stereotype.Service
 import java.io.File
 import java.util.Properties
+import org.springframework.stereotype.Service
 
 data class BuildInfo(
     val version: String,
@@ -23,11 +23,12 @@ class BuildInfoService(
     fun get(): BuildInfo {
         val commitSha = buildProperties.getProperty("commitSha", UNKNOWN)
         val expectedCommitSha = expectedCommitSha()
-        val latest = if (commitSha == UNKNOWN || expectedCommitSha == UNKNOWN) {
-            null
-        } else {
-            commitSha == expectedCommitSha
-        }
+        val latest =
+            if (commitSha == UNKNOWN || expectedCommitSha == UNKNOWN) {
+                null
+            } else {
+                commitSha == expectedCommitSha
+            }
 
         return BuildInfo(
             version = buildProperties.getProperty("version", UNKNOWN),
@@ -39,17 +40,23 @@ class BuildInfoService(
         )
     }
 
-    private fun expectedCommitSha(): String = try {
-        val workingDir = File(props.selfDeployment.workingDir).canonicalFile
-        val process = ProcessBuilder("git", "rev-parse", "origin/${props.selfDeployment.branch}")
-            .directory(workingDir)
-            .redirectErrorStream(true)
-            .start()
-        val value = process.inputStream.bufferedReader().readText().trim()
-        if (process.waitFor() == 0 && value.isNotBlank()) value else UNKNOWN
-    } catch (_: Exception) {
-        UNKNOWN
-    }
+    private fun expectedCommitSha(): String =
+        try {
+            val workingDir = File(props.selfDeployment.workingDir).canonicalFile
+            val process =
+                ProcessBuilder("git", "rev-parse", "origin/${props.selfDeployment.branch}")
+                    .directory(workingDir)
+                    .redirectErrorStream(true)
+                    .start()
+            val value =
+                process.inputStream
+                    .bufferedReader()
+                    .readText()
+                    .trim()
+            if (process.waitFor() == 0 && value.isNotBlank()) value else UNKNOWN
+        } catch (_: Exception) {
+            UNKNOWN
+        }
 
     private fun loadBuildProperties(): Properties {
         val properties = Properties()

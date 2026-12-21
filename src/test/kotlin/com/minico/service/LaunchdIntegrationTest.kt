@@ -5,6 +5,12 @@ import com.minico.domain.*
 import com.minico.repository.DeploymentRepository
 import com.minico.repository.ManagedServiceRepository
 import com.sun.net.httpserver.HttpServer
+import java.io.File
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.BeforeEach
@@ -17,12 +23,6 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter
-import java.io.File
-import java.net.InetSocketAddress
-import java.net.Socket
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.LinkedBlockingQueue
-import java.util.concurrent.TimeUnit
 
 /** The service classes against the real launchd, see [LaunchdFixture]. */
 class LaunchdIntegrationTest {
@@ -92,10 +92,22 @@ class LaunchdIntegrationTest {
         assertEquals(listOf(first), app.copies())
 
         // The environment arrives unchanged, and shows up nowhere else.
-        assertEquals(parseEnv(app.env).filterKeys { it.lowercase().startsWith("fx") }, app.work.resolve("env.out").readLines()
-            .associate { it.substringBefore('=') to it.substringAfter('=') })
-        val shown = jobs.plist(svc).readText() + LaunchdFixture.command("/bin/launchctl", "print", "gui/${LaunchdFixture.uid()}/${jobs.label(svc)}") +
-            LaunchdFixture.command("/bin/ps", "-ww", "-o", "command", "-p", "$first") + fixture.root.resolve("logs").walk().filter { it.isFile }.joinToString { it.readText() }
+        assertEquals(
+            parseEnv(app.env).filterKeys { it.lowercase().startsWith("fx") },
+            app.work
+                .resolve("env.out")
+                .readLines()
+                .associate { it.substringBefore('=') to it.substringAfter('=') },
+        )
+        val shown =
+            jobs.plist(svc).readText() +
+                LaunchdFixture.command("/bin/launchctl", "print", "gui/${LaunchdFixture.uid()}/${jobs.label(svc)}") +
+                LaunchdFixture.command("/bin/ps", "-ww", "-o", "command", "-p", "$first") +
+                fixture.root
+                    .resolve("logs")
+                    .walk()
+                    .filter { it.isFile }
+                    .joinToString { it.readText() }
         assertFalse("dotted secret" in shown || "two  words" in shown)
         assertTrue("started A" in fixture.root.resolve("logs/fixture/fixture.log").readText())
 
@@ -151,24 +163,43 @@ class LaunchdIntegrationTest {
         val app = fixture.App(tool)
         val svc = launchd(app)
         val files = ReleaseFiles(svc, props.releasesDir)
+
         fun bytes(file: File) = (if (app.npm) file.resolve("BUILD_ID") else file).readBytes()
-        fun stream(id: Long, open: (Long, SseEmitter) -> Unit): CountDownLatch {
+
+        fun stream(
+            id: Long,
+            open: (Long, SseEmitter) -> Unit,
+        ): CountDownLatch {
             val done = CountDownLatch(1)
-            open(id, object : SseEmitter() {
-                override fun complete() = done.countDown()
-                override fun completeWithError(e: Throwable) = done.countDown()
-            })
+            open(
+                id,
+                object : SseEmitter() {
+                    override fun complete() = done.countDown()
+
+                    override fun completeWithError(e: Throwable) = done.countDown()
+                },
+            )
             return done
         }
-        fun await(done: CountDownLatch, id: Long, status: DeploymentStatus) {
+
+        fun await(
+            done: CountDownLatch,
+            id: Long,
+            status: DeploymentStatus,
+        ) {
             assertTrue(done.await(60, TimeUnit.SECONDS))
             assertEquals(status, history.findById(id)!!.status, history.findById(id)!!.errorMessage)
         }
-        fun deploy(version: String, status: DeploymentStatus) {
+
+        fun deploy(
+            version: String,
+            status: DeploymentStatus,
+        ) {
             app.version(version)
             val id = deployer.deploy(svc.id)
             await(stream(id, deployer::streamDeployment), id, status)
         }
+
         fun running(version: String): Long {
             val pid = services.getById(svc.id).pid!!
             app.awaitVersion(version, pid)
@@ -234,7 +265,12 @@ class LaunchdIntegrationTest {
         monitor.check()
         app.mode.writeText("crash")
         kill(svc.pid!!)
-        assertTrue(waitUntil(60_000) { monitor.check(); services.getById(svc.id).hold == Hold.CRASH_LOOP })
+        assertTrue(
+            waitUntil(60_000) {
+                monitor.check()
+                services.getById(svc.id).hold == Hold.CRASH_LOOP
+            },
+        )
         assertTrue(fixture.labels().isEmpty() && !jobs.plist(svc).exists())
         repeat(3) { monitor.check() }
         services.startEnabledServices()
@@ -255,13 +291,23 @@ class LaunchdIntegrationTest {
         assertEquals(ProcessManager.NOHUP, repo.findById(id)!!.processManager)
         val old = services.start(id).pid!!
         app.awaitVersion("A", old)
+
         fun assertRuns(manager: ProcessManager): Long {
             val svc = services.getById(id)
             assertEquals(manager, svc.processManager)
             assertNull(svc.switchingTo)
             app.awaitVersion("A", svc.pid!!)
             assertEquals(listOf(svc.pid), app.copies())
-            assertEquals(if (manager == ProcessManager.LAUNCHD) listOf(jobs.label(svc)) else emptyList(), fixture.labels())
+            assertEquals(
+                if (manager ==
+                    ProcessManager.LAUNCHD
+                ) {
+                    listOf(jobs.label(svc))
+                } else {
+                    emptyList()
+                },
+                fixture.labels(),
+            )
             assertEquals(manager == ProcessManager.LAUNCHD, jobs.plist(svc).exists())
             return svc.pid!!
         }
@@ -277,7 +323,10 @@ class LaunchdIntegrationTest {
         app.mode.writeText("sick")
         props.launchd.switchTimeout = java.time.Duration.ofSeconds(3)
         var error = assertThrows<IllegalStateException> { switcher.switch(id, ProcessManager.LAUNCHD) }
-        assertTrue("기존 방식 NOHUP(으)로 다시 시작했습니다: 3초 안에 정상 응답을 확인하지 못했습니다 (마지막 결과: HTTP 503)" in error.message!!, error.message)
+        assertTrue(
+            "기존 방식 NOHUP(으)로 다시 시작했습니다: 3초 안에 정상 응답을 확인하지 못했습니다 (마지막 결과: HTTP 503)" in error.message!!,
+            error.message,
+        )
         app.mode.writeText("ok")
         assertRuns(ProcessManager.NOHUP)
         app.mode.writeText("crash")

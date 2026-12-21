@@ -1,16 +1,19 @@
 package com.minico.security
 
+import java.net.Inet6Address
+import java.net.InetAddress
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
-import java.net.Inet6Address
-import java.net.InetAddress
 
 class PeerPolicyTest {
-    private fun allows(peer: String, local: String, tailscaleInterface: Boolean = true) =
-        PeerPolicy.allows(InetAddress.getByName(peer), InetAddress.getByName(local)) { tailscaleInterface }
+    private fun allows(
+        peer: String,
+        local: String,
+        tailscaleInterface: Boolean = true,
+    ) = PeerPolicy.allows(InetAddress.getByName(peer), InetAddress.getByName(local)) { tailscaleInterface }
 
     @ParameterizedTest
     @CsvSource(
@@ -47,13 +50,20 @@ class PeerPolicyTest {
         "::, ::1, false",
         "::ffff:0.0.0.0, ::1, false",
     )
-    fun addresses(peer: String, local: String, expected: Boolean) =
-        assertEquals(expected, allows(peer, local))
+    fun addresses(
+        peer: String,
+        local: String,
+        expected: Boolean,
+    ) = assertEquals(expected, allows(peer, local))
 
     @Test
     fun mappedBytesInsideAnIpv6Address() {
-        fun mapped(vararg v4: Int) = Inet6Address.getByAddress(null,
-            ByteArray(10) + byteArrayOf(-1, -1) + v4.map { it.toByte() }.toByteArray(), 0)
+        fun mapped(vararg v4: Int) =
+            Inet6Address.getByAddress(
+                null,
+                ByteArray(10) + byteArrayOf(-1, -1) + v4.map { it.toByte() }.toByteArray(),
+                0,
+            )
         assertEquals(true, PeerPolicy.allows(mapped(127, 0, 0, 1), mapped(127, 0, 0, 1)))
         assertEquals(false, PeerPolicy.allows(mapped(192, 168, 0, 9), mapped(127, 0, 0, 1)))
     }
