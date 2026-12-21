@@ -4,6 +4,28 @@ Mac Mini 위에서 실행되는 서비스들을 관리하는 자체 호스팅 �
 
 ---
 
+## Shared conventions
+
+- Read and follow the `personal-development` skill for development work in this repository.
+- This is a Kotlin Spring Boot service, so also read and follow the `spring-development` skill.
+- Repository-specific technical rules in this file take precedence over generic technical defaults in those skills.
+- Commit, push, PR creation, merge, deployment, and production mutations each require an explicit user request. Exception: second-brain service documents may be updated up to a PR without a separate request, within the scope the `personal-development` skill defines.
+- Before changing files, read the second-brain service document named below. After the work, keep it current as the `personal-development` skill describes.
+- Commit messages follow the shared format from `personal-development` (gitmoji, Jira ticket, Korean description), e.g. `:sparkles: MNCO-12 : 헬스 체크 주기 설정 추가`. Earlier commits in English such as `MNCO-9 ...` are history, not the convention to copy.
+
+## Service context
+
+- Related Jira project: MNCO
+- Related second-brain service document: second-brain `services/minico/README.md`
+
+### 커밋 전 검사
+
+- 이 저장소에는 ktlint가 설정되어 있지 않다. `spring-development` 스킬에 따라 ktlint를 새로 도입하지 않고 아래 명령으로 검증한다.
+- 백엔드: `./gradlew build` (컴파일과 전체 테스트). launchd 통합 테스트가 있어 macOS에서 10분 안팎 걸리며, 시간에 민감하므로 다른 무거운 작업과 함께 실행하지 않는다.
+- 프론트엔드: `cd frontend && npm ci && npm run build` (타입 검사와 번들 빌드). 별도 lint와 테스트 명령은 없다.
+
+---
+
 ## 스택
 
 | 영역 | 기술 |
