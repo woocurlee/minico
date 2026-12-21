@@ -21,9 +21,9 @@ class LogService(
     private val props: MinicoProperties,
 ) {
     private val tailExecutors = ConcurrentHashMap<String, java.util.concurrent.ExecutorService>()
-    private val LOG_PATTERN =
+    private val logPattern =
         Regex("""(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3}) \[.+?] (ERROR|WARN|INFO|DEBUG|TRACE) .* - (.*)""")
-    private val ANSI_ESCAPE = Regex("""\[[0-9;]*m""")
+    private val ansiEscape = Regex("""\[[0-9;]*m""")
 
     fun getLogDir(serviceName: String) = child(File(props.logDir), serviceName)
 
@@ -66,7 +66,7 @@ class LogService(
                 .takeLast(lines)
 
         return filtered.map { line ->
-            val match = LOG_PATTERN.find(line)
+            val match = logPattern.find(line)
             LogEntry(
                 line = line,
                 level = match?.groupValues?.get(2) ?: extractLevel(line),
@@ -145,7 +145,7 @@ class LogService(
         }
     }
 
-    private fun stripAnsi(line: String) = ANSI_ESCAPE.replace(line, "")
+    private fun stripAnsi(line: String) = ansiEscape.replace(line, "")
 
     private fun extractLevel(line: String): String =
         when {

@@ -3,7 +3,10 @@ package com.minico.service
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.minico.config.MinicoProperties
 import com.minico.config.SchemaMigrationRunner
-import com.minico.domain.*
+import com.minico.domain.Hold
+import com.minico.domain.ManagedService
+import com.minico.domain.ProcessManager
+import com.minico.domain.ServiceStatus
 import com.minico.repository.DeploymentRepository
 import com.minico.repository.ManagedServiceRepository
 import java.io.File
@@ -15,7 +18,10 @@ import java.time.Duration
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import org.junit.jupiter.api.Assertions.*
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -164,9 +170,12 @@ class ServiceJobsTest {
         val env = root.resolve("x.env")
         env.writeBytes(
             (
-                "\uFEFFFX_BOM=1\nFX_PLAIN=1\r\nFX_SPACES =  a  b  \rFX_DOUBLE=\"a b \"\nFX_SINGLE='it's'\nFX_NESTED=\"'x'\"\n" +
-                    "FX_HALF=\"x\nFX_ONE=\"\nFX_EMPTY=\nFX_EMPTYQ=\"\"\nFX_EQ=a=b==c\n#FX_COMMENT=1\n #FX_INDENTED=1\nno equals\n" +
-                    "FX_SHELL=\$HOME`id`\$(id)\\n;|&<>*?!~ # not a comment\nFX_HANGUL=비밀 번호\u00A0\u3000\nFX_TWICE=1\nFX_TWICE=2\n" +
+                "\uFEFFFX_BOM=1\nFX_PLAIN=1\r\nFX_SPACES =  a  b  \rFX_DOUBLE=\"a b \"\n" +
+                    "FX_SINGLE='it's'\nFX_NESTED=\"'x'\"\n" +
+                    "FX_HALF=\"x\nFX_ONE=\"\nFX_EMPTY=\nFX_EMPTYQ=\"\"\nFX_EQ=a=b==c\n" +
+                    "#FX_COMMENT=1\n #FX_INDENTED=1\nno equals\n" +
+                    "FX_SHELL=\$HOME`id`\$(id)\\n;|&<>*?!~ # not a comment\n" +
+                    "FX_HANGUL=비밀 번호\u00A0\u3000\nFX_TWICE=1\nFX_TWICE=2\n" +
                     "fx.dotted-name=1\nexport FX_EXPORT=1\n\u2003FX_WIDE\u2003=\u2003w\u2003\nFX_LAST='no newline'"
             ).toByteArray(),
         )
@@ -434,9 +443,10 @@ class ServiceJobsTest {
         val source = DriverManagerDataSource("jdbc:sqlite:${root.resolve("old")}")
         val old = JdbcTemplate(source)
         old.execute(
-            "CREATE TABLE managed_services(id INTEGER PRIMARY KEY, name TEXT, display_name TEXT, description TEXT, port INTEGER," +
-                "working_dir TEXT, start_command TEXT, jar_path TEXT, git_repo TEXT, branch TEXT, health_check_url TEXT, env_file TEXT," +
-                "status TEXT, pid INTEGER, enabled INTEGER, whitelisted INTEGER, created_at TEXT, updated_at TEXT)",
+            "CREATE TABLE managed_services(id INTEGER PRIMARY KEY, name TEXT, display_name TEXT, description TEXT, " +
+                "port INTEGER,working_dir TEXT, start_command TEXT, jar_path TEXT, git_repo TEXT, branch TEXT, " +
+                "health_check_url TEXT, env_file TEXT,status TEXT, pid INTEGER, enabled INTEGER, " +
+                "whitelisted INTEGER, created_at TEXT, updated_at TEXT)",
         )
         old.update(
             "INSERT INTO managed_services(name,display_name,working_dir,start_command,enabled,whitelisted) VALUES('a','A','.','x',1,1)",

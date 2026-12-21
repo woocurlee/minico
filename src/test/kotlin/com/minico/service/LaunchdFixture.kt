@@ -8,7 +8,9 @@ import java.net.ServerSocket
 import java.nio.file.Files
 import java.time.Duration
 import java.util.UUID
-import org.junit.jupiter.api.Assertions.*
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Assumptions.assumeTrue
 
 /**
@@ -124,8 +126,10 @@ class LaunchdFixture : AutoCloseable {
                 run("javac", "--release", "17", "Main.java")
                 work.resolve("gradlew").apply {
                     writeText(
-                        "#!/bin/sh\nset -e\nwhile [ -f gate ]; do touch waiting; sleep 0.1; done\nmkdir -p build/libs\n" +
-                            "jar --create --date=2024-01-01T00:00:00Z --file=build/libs/app.jar --main-class=Main Main*.class version\n" +
+                        "#!/bin/sh\nset -e\nwhile [ -f gate ]; do touch waiting; sleep 0.1; done\n" +
+                            "mkdir -p build/libs\n" +
+                            "jar --create --date=2024-01-01T00:00:00Z --file=build/libs/app.jar " +
+                            "--main-class=Main Main*.class version\n" +
                             "test \"\$(cat version)\" != fail\n",
                     )
                     setExecutable(true)
@@ -162,7 +166,8 @@ class LaunchdFixture : AutoCloseable {
                 workingDir = work.path,
                 port = port,
                 buildTool = tool,
-                startCommand = if (npm) "node .next/app.js $token-$name" else "java -Xmx64m -jar build/libs/app.jar $token-$name",
+                startCommand =
+                    if (npm) "node .next/app.js $token-$name" else "java -Xmx64m -jar build/libs/app.jar $token-$name",
                 jarPath = jar.path.takeIf { !npm },
                 envFile = env.path,
                 healthCheckUrl = "http://127.0.0.1:$port/health",
