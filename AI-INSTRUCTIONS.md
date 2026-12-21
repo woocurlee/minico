@@ -22,8 +22,7 @@ Mac Mini 위에서 실행되는 서비스들을 관리하는 자체 호스팅 �
 
 ### 커밋 전 검사
 
-- 이 저장소에는 ktlint가 설정되어 있지 않다. `spring-development` 스킬에 따라 ktlint를 새로 도입하지 않고 아래 명령으로 검증한다.
-- 백엔드: `./gradlew build` (컴파일과 전체 테스트). launchd 통합 테스트가 있어 macOS에서 10분 안팎 걸리며, 시간에 민감하므로 다른 무거운 작업과 함께 실행하지 않는다.
+- 백엔드: `./gradlew build` (컴파일, 전체 테스트, ktlint 검사). ktlint만 볼 때는 `./gradlew ktlintCheck`, 자동 수정은 `./gradlew ktlintFormat`이며 수정 후 diff를 다시 확인한다. launchd 통합 테스트가 있어 macOS에서 10분 안팎 걸리며, 시간에 민감하므로 다른 무거운 작업과 함께 실행하지 않는다.
 - 프론트엔드: `cd frontend && npm ci && npm run build` (타입 검사와 번들 빌드). 별도 lint와 테스트 명령은 없다.
 
 ---
