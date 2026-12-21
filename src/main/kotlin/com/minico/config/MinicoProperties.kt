@@ -1,7 +1,7 @@
 package com.minico.config
 
-import org.springframework.boot.context.properties.ConfigurationProperties
 import java.time.Duration
+import org.springframework.boot.context.properties.ConfigurationProperties
 
 @ConfigurationProperties(prefix = "minico")
 class MinicoProperties {
@@ -27,6 +27,7 @@ class MinicoProperties {
         var dockerCommand: String = "docker"
         var mongoContainer: String = ""
         var mongoDatabase: String = ""
+
         /** Backup name to SQLite file. */
         var sqlite: Map<String, String> = emptyMap()
     }
@@ -41,6 +42,7 @@ class MinicoProperties {
 
     class HealthCheckProps {
         var intervalSeconds: Long = 60
+
         /** A failure alerts only if the endpoint still fails this much later. */
         var confirmAfter: Duration = Duration.ofSeconds(30)
         var publicUrls: Map<String, String> = emptyMap()
@@ -49,6 +51,7 @@ class MinicoProperties {
     class DeploymentProps {
         /** Time for a started process to pass its health check; applies again to the restored version. */
         var healthTimeout: Duration = Duration.ofMinutes(2)
+
         /** Without a health URL, the process must stay up this long instead. */
         var minUptime: Duration = Duration.ofSeconds(10)
     }

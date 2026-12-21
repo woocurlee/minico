@@ -13,7 +13,6 @@ class RequestMetricsFilter(
     private val metricsService: RequestMetricsService,
     @Value("\${spring.application.name:minico}") private val serviceName: String,
 ) : OncePerRequestFilter() {
-
     override fun doFilterInternal(
         request: HttpServletRequest,
         response: HttpServletResponse,

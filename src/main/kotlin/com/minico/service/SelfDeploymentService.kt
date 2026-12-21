@@ -1,9 +1,6 @@
 package com.minico.service
 
 import com.minico.config.MinicoProperties
-import org.slf4j.LoggerFactory
-import org.springframework.stereotype.Service
-import org.springframework.web.servlet.mvc.method.annotation.SseEmitter
 import java.io.BufferedReader
 import java.io.File
 import java.io.InputStreamReader
@@ -16,6 +13,9 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.jar.JarFile
 import kotlin.system.exitProcess
+import org.slf4j.LoggerFactory
+import org.springframework.stereotype.Service
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter
 
 @Service
 class SelfDeploymentService(
@@ -33,7 +33,10 @@ class SelfDeploymentService(
         return UUID.randomUUID().toString().also { pendingDeployments.add(it) }
     }
 
-    fun stream(deploymentId: String, emitter: SseEmitter) {
+    fun stream(
+        deploymentId: String,
+        emitter: SseEmitter,
+    ) {
         if (!pendingDeployments.remove(deploymentId)) {
             emitter.completeWithError(NoSuchElementException("Deployment $deploymentId not found"))
             return
@@ -75,10 +78,11 @@ class SelfDeploymentService(
 
         val targetJar = resolveTargetJar()
         val releaseDir = File(props.releasesDir, "minico-self").canonicalFile.also { it.mkdirs() }
-        val stagingDir = File(releaseDir, "staging").also {
-            it.deleteRecursively()
-            it.mkdirs()
-        }
+        val stagingDir =
+            File(releaseDir, "staging").also {
+                it.deleteRecursively()
+                it.mkdirs()
+            }
 
         step(emitter, "git_pull")
         runRequired(
@@ -100,10 +104,12 @@ class SelfDeploymentService(
             emitter,
         )
 
-        val stagedJar = stagingDir.listFiles()
-            ?.filter { it.isFile && it.extension == "jar" && !it.name.endsWith("-plain.jar") }
-            ?.maxByOrNull { it.lastModified() }
-            ?: error("No JAR found in staging directory")
+        val stagedJar =
+            stagingDir
+                .listFiles()
+                ?.filter { it.isFile && it.extension == "jar" && !it.name.endsWith("-plain.jar") }
+                ?.maxByOrNull { it.lastModified() }
+                ?: error("No JAR found in staging directory")
 
         validateJar(stagedJar)
         sendEvent(emitter, "info", "Validated ${stagedJar.name}")
@@ -155,12 +161,17 @@ class SelfDeploymentService(
         }
     }
 
-    private fun runRequired(command: List<String>, workingDir: File, emitter: SseEmitter) {
+    private fun runRequired(
+        command: List<String>,
+        workingDir: File,
+        emitter: SseEmitter,
+    ) {
         sendEvent(emitter, "info", "${workingDir.path} $ ${command.joinToString(" ")}")
-        val process = ProcessBuilder(command)
-            .directory(workingDir)
-            .redirectErrorStream(true)
-            .start()
+        val process =
+            ProcessBuilder(command)
+                .directory(workingDir)
+                .redirectErrorStream(true)
+                .start()
         BufferedReader(InputStreamReader(process.inputStream)).use { reader ->
             reader.lineSequence().forEach { sendEvent(emitter, "log", it) }
         }
@@ -168,21 +179,42 @@ class SelfDeploymentService(
         check(exitCode == 0) { "${command.first()} failed with exit code $exitCode" }
     }
 
-    private fun capture(command: List<String>, workingDir: File): String {
-        val process = ProcessBuilder(command)
-            .directory(workingDir)
-            .redirectErrorStream(true)
-            .start()
-        val output = process.inputStream.bufferedReader().readText().trim()
+    private fun capture(
+        command: List<String>,
+        workingDir: File,
+    ): String {
+        val process =
+            ProcessBuilder(command)
+                .directory(workingDir)
+                .redirectErrorStream(true)
+                .start()
+        val output =
+            process.inputStream
+                .bufferedReader()
+                .readText()
+                .trim()
         check(process.waitFor() == 0) { "${command.first()} failed: $output" }
         return output
     }
 
-    private fun step(emitter: SseEmitter, name: String) = sendEvent(emitter, "step", name)
+    private fun step(
+        emitter: SseEmitter,
+        name: String,
+    ) = sendEvent(emitter, "step", name)
 
-    private fun sendEvent(emitter: SseEmitter, name: String, data: String) {
+    private fun sendEvent(
+        emitter: SseEmitter,
+        name: String,
+        data: String,
+    ) {
         try {
-            emitter.send(SseEmitter.event().name(name).data(data).build())
+            emitter.send(
+                SseEmitter
+                    .event()
+                    .name(name)
+                    .data(data)
+                    .build(),
+            )
         } catch (e: Exception) {
             log.debug("Could not send self-deployment event", e)
         }

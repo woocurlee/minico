@@ -14,18 +14,6 @@ import com.minico.service.MonitoringSlack
 import com.sun.net.httpserver.HttpServer
 import jakarta.mail.Session
 import jakarta.mail.internet.MimeMessage
-import org.junit.jupiter.api.AfterEach
-import org.junit.jupiter.api.Assertions.*
-import org.junit.jupiter.api.BeforeAll
-import org.junit.jupiter.api.BeforeEach
-import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.io.TempDir
-import org.slf4j.LoggerFactory
-import org.springframework.core.io.ClassPathResource
-import org.springframework.jdbc.core.JdbcTemplate
-import org.springframework.jdbc.datasource.SingleConnectionDataSource
-import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator
-import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler
 import java.io.File
 import java.net.InetAddress
 import java.net.InetSocketAddress
@@ -44,6 +32,22 @@ import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.TrustManagerFactory
 import kotlin.system.measureTimeMillis
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Assertions.fail
+import org.junit.jupiter.api.BeforeAll
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import org.slf4j.LoggerFactory
+import org.springframework.core.io.ClassPathResource
+import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.jdbc.datasource.SingleConnectionDataSource
+import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator
+import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler
 
 /** Everything here talks to loopback servers only. */
 class MonitoringEmailTest {
@@ -63,7 +67,9 @@ class MonitoringEmailTest {
     private lateinit var monitor: HealthCheckService
 
     @BeforeEach
-    fun setUp(@TempDir dir: File) {
+    fun setUp(
+        @TempDir dir: File,
+    ) {
         http.executor = httpThreads
         http.createContext("/") { exchange ->
             val path = exchange.requestURI.path
@@ -76,8 +82,11 @@ class MonitoringEmailTest {
         http.start()
         timer.initialize()
         ResourceDatabasePopulator(ClassPathResource("schema.sql")).execute(db)
-        jdbc.update("""INSERT INTO managed_services(name,display_name,working_dir,start_command,health_check_url)
-            VALUES('demo','Demo','.','unused',?)""", url("/health"))
+        jdbc.update(
+            """INSERT INTO managed_services(name,display_name,working_dir,start_command,health_check_url)
+            VALUES('demo','Demo','.','unused',?)""",
+            url("/health"),
+        )
         config.slack.enabled = true
         config.slack.webhookUrl = url("/hook")
         config.email.apply {
@@ -101,9 +110,12 @@ class MonitoringEmailTest {
         http.stop(0)
         httpThreads.shutdownNow()
         db.destroy()
-        assertFalse(logs.list.any { event ->
-            password in event.formattedMessage || event.throwableProxy?.message?.contains(password) == true
-        }, "password must never be logged")
+        assertFalse(
+            logs.list.any { event ->
+                password in event.formattedMessage || event.throwableProxy?.message?.contains(password) == true
+            },
+            "password must never be logged",
+        )
     }
 
     @Test
@@ -245,21 +257,30 @@ class MonitoringEmailTest {
     private fun failedFor(millis: Long) {
         val since = System.currentTimeMillis() - millis
         val pending = HealthResult(1, "Local", url("/health"), "PENDING", since, "HTTP 503", since)
-        jdbc.update("INSERT OR REPLACE INTO health_results(service_id,scope,result) VALUES(1,'Local',?)",
-            mapper.writeValueAsString(pending))
+        jdbc.update(
+            "INSERT OR REPLACE INTO health_results(service_id,scope,result) VALUES(1,'Local',?)",
+            mapper.writeValueAsString(pending),
+        )
     }
 
-    private fun smtp(ssl: Boolean = false, silent: Boolean = false, offerStartTls: Boolean = true,
-        authReply: String = "235 OK", mailReply: String = "250 OK") =
-        FakeSmtp(ssl, silent, offerStartTls, authReply, mailReply).also {
-            closeables += { it.close() }
-            config.email.port = it.port
-            config.email.ssl = ssl
-        }
+    private fun smtp(
+        ssl: Boolean = false,
+        silent: Boolean = false,
+        offerStartTls: Boolean = true,
+        authReply: String = "235 OK",
+        mailReply: String = "250 OK",
+    ) = FakeSmtp(ssl, silent, offerStartTls, authReply, mailReply).also {
+        closeables += { it.close() }
+        config.email.port = it.port
+        config.email.ssl = ssl
+    }
 
     private fun slack() = slackMessages.poll(5, TimeUnit.SECONDS) ?: fail("no Slack message")
 
-    private fun awaitLog(text: String, seconds: Long = 10) {
+    private fun awaitLog(
+        text: String,
+        seconds: Long = 10,
+    ) {
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(seconds)
         while (System.nanoTime() < deadline) {
             if (logs.list.toTypedArray().any { text in it.formattedMessage }) return
@@ -269,17 +290,26 @@ class MonitoringEmailTest {
     }
 
     private fun url(path: String) = "http://127.0.0.1:${http.address.port}$path"
+
     private fun appLogger() = LoggerFactory.getLogger("com.minico") as Logger
 
     /** The real sender, trusting the generated test certificate instead of the public CAs. */
-    private class TrustingEmail(props: MinicoProperties) : MonitoringEmail(props) {
-        override fun smtpProperties(): Properties = super.smtpProperties().apply {
-            put("mail.smtp.ssl.socketFactory", tls.socketFactory)
-        }
+    private class TrustingEmail(
+        props: MinicoProperties,
+    ) : MonitoringEmail(props) {
+        override fun smtpProperties(): Properties =
+            super.smtpProperties().apply {
+                put("mail.smtp.ssl.socketFactory", tls.socketFactory)
+            }
     }
 
-    private class FakeSmtp(private val ssl: Boolean, private val silent: Boolean,
-        private val offerStartTls: Boolean, private val authReply: String, private val mailReply: String) {
+    private class FakeSmtp(
+        private val ssl: Boolean,
+        private val silent: Boolean,
+        private val offerStartTls: Boolean,
+        private val authReply: String,
+        private val mailReply: String,
+    ) {
         val messages = LinkedBlockingQueue<String>()
         val logins = LinkedBlockingQueue<String>()
         val commands = LinkedBlockingQueue<String>()
@@ -302,8 +332,11 @@ class MonitoringEmailTest {
             }
         }
 
-        fun mail() = MimeMessage(Session.getInstance(Properties()),
-            (messages.poll(5, TimeUnit.SECONDS) ?: fail("no mail")).byteInputStream())
+        fun mail() =
+            MimeMessage(
+                Session.getInstance(Properties()),
+                (messages.poll(5, TimeUnit.SECONDS) ?: fail("no mail")).byteInputStream(),
+            )
 
         fun close() {
             server.close()
@@ -311,8 +344,11 @@ class MonitoringEmailTest {
             threads.shutdownNow()
         }
 
-        private fun secure(socket: Socket) = (tls.socketFactory
-            .createSocket(socket, null, socket.port, true) as SSLSocket).apply { useClientMode = false }
+        private fun secure(socket: Socket) =
+            (
+                tls.socketFactory
+                    .createSocket(socket, null, socket.port, true) as SSLSocket
+            ).apply { useClientMode = false }
 
         private fun serve(plain: Socket) {
             if (silent) {
@@ -321,7 +357,12 @@ class MonitoringEmailTest {
             }
             var socket = if (ssl) secure(plain) else plain
             var reader = socket.getInputStream().bufferedReader()
-            fun reply(text: String) = socket.getOutputStream().run { write("$text\r\n".toByteArray()); flush() }
+
+            fun reply(text: String) =
+                socket.getOutputStream().run {
+                    write("$text\r\n".toByteArray())
+                    flush()
+                }
             reply("220 fake")
             while (true) {
                 val line = reader.readLine() ?: return
@@ -337,17 +378,28 @@ class MonitoringEmailTest {
                         reader = socket.getInputStream().bufferedReader()
                     }
                     "AUTH" -> {
-                        val initial = line.split(' ').getOrNull(2) ?: run { reply("334 "); reader.readLine() }
-                        logins.add(String(Base64.getDecoder().decode(initial)).split('\u0000').takeLast(2).joinToString(":"))
+                        val initial =
+                            line.split(' ').getOrNull(2) ?: run {
+                                reply("334 ")
+                                reader.readLine()
+                            }
+                        logins.add(
+                            String(Base64.getDecoder().decode(initial)).split('\u0000').takeLast(2).joinToString(":"),
+                        )
                         reply(authReply)
                     }
                     "MAIL" -> reply(mailReply)
                     "DATA" -> {
                         reply("354 go")
-                        messages.add(generateSequence { reader.readLine() }.takeWhile { it != "." }.joinToString("\r\n"))
+                        messages.add(
+                            generateSequence { reader.readLine() }.takeWhile { it != "." }.joinToString("\r\n"),
+                        )
                         reply("250 accepted")
                     }
-                    "QUIT" -> { reply("221 bye"); return }
+                    "QUIT" -> {
+                        reply("221 bye")
+                        return
+                    }
                     else -> reply("250 OK")
                 }
             }
@@ -359,17 +411,39 @@ class MonitoringEmailTest {
 
         @JvmStatic
         @BeforeAll
-        fun createCertificate(@TempDir dir: File) {
+        fun createCertificate(
+            @TempDir dir: File,
+        ) {
             val file = File(dir, "smtp.p12")
-            val process = ProcessBuilder("${System.getProperty("java.home")}/bin/keytool", "-genkeypair",
-                "-alias", "smtp", "-keyalg", "EC", "-dname", "CN=localhost", "-ext", "san=dns:localhost",
-                "-validity", "2", "-storetype", "PKCS12", "-storepass", "changeit", "-keystore", file.path)
-                .redirectErrorStream(true).start()
+            val process =
+                ProcessBuilder(
+                    "${System.getProperty("java.home")}/bin/keytool",
+                    "-genkeypair",
+                    "-alias",
+                    "smtp",
+                    "-keyalg",
+                    "EC",
+                    "-dname",
+                    "CN=localhost",
+                    "-ext",
+                    "san=dns:localhost",
+                    "-validity",
+                    "2",
+                    "-storetype",
+                    "PKCS12",
+                    "-storepass",
+                    "changeit",
+                    "-keystore",
+                    file.path,
+                ).redirectErrorStream(true)
+                    .start()
             val output = process.inputStream.bufferedReader().readText()
             check(process.waitFor() == 0) { output }
             val store = KeyStore.getInstance(file, "changeit".toCharArray())
-            val keys = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm())
-                .apply { init(store, "changeit".toCharArray()) }
+            val keys =
+                KeyManagerFactory
+                    .getInstance(KeyManagerFactory.getDefaultAlgorithm())
+                    .apply { init(store, "changeit".toCharArray()) }
             // A key entry is not a trust anchor, so add its certificate separately.
             store.setCertificateEntry("ca", store.getCertificate("smtp"))
             val trust = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply { init(store) }

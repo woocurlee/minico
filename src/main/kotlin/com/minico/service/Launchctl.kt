@@ -1,17 +1,23 @@
 package com.minico.service
 
 import com.sun.security.auth.module.UnixSystem
-import org.springframework.stereotype.Component
 import java.io.File
 import java.util.concurrent.TimeUnit
+import org.springframework.stereotype.Component
 
 /** What launchd reports about a loaded job. [runs] counts every start since the job was loaded. */
-data class JobState(val pid: Long?, val runs: Int, val lastExit: String?)
+data class JobState(
+    val pid: Long?,
+    val runs: Int,
+    val lastExit: String?,
+)
 
 interface Launchctl {
     /** Null only if launchd positively says that the job is not loaded. Any other failure throws. */
     fun find(label: String): JobState?
+
     fun bootstrap(plist: File)
+
     /** Asks launchd to stop and unload the job. May return before the process has exited. */
     fun bootout(label: String)
 }
@@ -34,7 +40,9 @@ class SystemLaunchctl : Launchctl {
 
     override fun bootout(label: String) {
         val (exit, output) = run("bootout", "$domain/$label")
-        check(exit in setOf(0, NO_SUCH_PROCESS, IN_PROGRESS, NOT_FOUND)) { "launchctl bootout failed ($exit): ${output.trim()}" }
+        check(exit in setOf(0, NO_SUCH_PROCESS, IN_PROGRESS, NOT_FOUND)) {
+            "launchctl bootout failed ($exit): ${output.trim()}"
+        }
     }
 
     private fun run(vararg args: String): Pair<Int, String> {
@@ -55,12 +63,19 @@ class SystemLaunchctl : Launchctl {
 
         /** Only the job's own fields, which are indented by one tab; nested blocks go deeper. */
         internal fun parse(output: String): JobState {
-            val fields = output.lineSequence().filter { it.startsWith("\t") && !it.startsWith("\t\t") && " = " in it }
-                .associate { it.trim().substringBefore(" = ") to it.substringAfter(" = ").trim() }
-            val exit = fields["last terminating signal"]?.let { "signal $it" }
-                ?: fields["last exit code"]?.takeUnless { it.startsWith("(never") }?.let { "exit code $it" }
-            return JobState(fields["pid"]?.toLongOrNull(),
-                checkNotNull(fields["runs"]?.toIntOrNull()) { "launchctl print has an unknown format" }, exit)
+            val fields =
+                output
+                    .lineSequence()
+                    .filter { it.startsWith("\t") && !it.startsWith("\t\t") && " = " in it }
+                    .associate { it.trim().substringBefore(" = ") to it.substringAfter(" = ").trim() }
+            val exit =
+                fields["last terminating signal"]?.let { "signal $it" }
+                    ?: fields["last exit code"]?.takeUnless { it.startsWith("(never") }?.let { "exit code $it" }
+            return JobState(
+                fields["pid"]?.toLongOrNull(),
+                checkNotNull(fields["runs"]?.toIntOrNull()) { "launchctl print has an unknown format" },
+                exit,
+            )
         }
     }
 }

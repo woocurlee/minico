@@ -6,25 +6,32 @@ import org.springframework.jdbc.core.RowMapper
 import org.springframework.stereotype.Repository
 
 @Repository
-class RequestMetricRepository(private val jdbc: JdbcTemplate) {
+class RequestMetricRepository(
+    private val jdbc: JdbcTemplate,
+) {
+    private val rowMapper =
+        RowMapper { rs, _ ->
+            RequestMetric(
+                id = rs.getLong("id"),
+                serviceName = rs.getString("service_name"),
+                bucketTime = rs.getString("bucket_time"),
+                totalCount = rs.getLong("total_count"),
+                successCount = rs.getLong("success_count"),
+                clientErrorCount = rs.getLong("client_error_count"),
+                serverErrorCount = rs.getLong("server_error_count"),
+                totalLatencyMs = rs.getLong("total_latency_ms"),
+            )
+        }
 
-    private val rowMapper = RowMapper { rs, _ ->
-        RequestMetric(
-            id = rs.getLong("id"),
-            serviceName = rs.getString("service_name"),
-            bucketTime = rs.getString("bucket_time"),
-            totalCount = rs.getLong("total_count"),
-            successCount = rs.getLong("success_count"),
-            clientErrorCount = rs.getLong("client_error_count"),
-            serverErrorCount = rs.getLong("server_error_count"),
-            totalLatencyMs = rs.getLong("total_latency_ms"),
-        )
-    }
-
-    fun findByServiceAndPeriod(serviceName: String, since: String): List<RequestMetric> =
+    fun findByServiceAndPeriod(
+        serviceName: String,
+        since: String,
+    ): List<RequestMetric> =
         jdbc.query(
             "SELECT * FROM request_metrics WHERE service_name=? AND bucket_time>=? ORDER BY bucket_time",
-            rowMapper, serviceName, since
+            rowMapper,
+            serviceName,
+            since,
         )
 
     fun upsert(metric: RequestMetric) {
@@ -38,10 +45,13 @@ class RequestMetricRepository(private val jdbc: JdbcTemplate) {
                client_error_count = client_error_count + excluded.client_error_count,
                server_error_count = server_error_count + excluded.server_error_count,
                total_latency_ms   = total_latency_ms + excluded.total_latency_ms""",
-            metric.serviceName, metric.bucketTime,
-            metric.totalCount, metric.successCount,
-            metric.clientErrorCount, metric.serverErrorCount,
-            metric.totalLatencyMs
+            metric.serviceName,
+            metric.bucketTime,
+            metric.totalCount,
+            metric.successCount,
+            metric.clientErrorCount,
+            metric.serverErrorCount,
+            metric.totalLatencyMs,
         )
     }
 

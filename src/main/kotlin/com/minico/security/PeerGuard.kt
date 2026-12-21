@@ -1,17 +1,17 @@
 package com.minico.security
 
-import org.apache.coyote.http11.Http11NioProtocol
-import org.apache.tomcat.util.net.NioEndpoint
-import org.slf4j.LoggerFactory
-import org.springframework.boot.web.embedded.tomcat.TomcatServletWebServerFactory
-import org.springframework.boot.web.server.WebServerFactoryCustomizer
-import org.springframework.stereotype.Component
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.nio.channels.SocketChannel
 import java.util.concurrent.atomic.AtomicLong
+import org.apache.coyote.http11.Http11NioProtocol
+import org.apache.tomcat.util.net.NioEndpoint
+import org.slf4j.LoggerFactory
+import org.springframework.boot.web.embedded.tomcat.TomcatServletWebServerFactory
+import org.springframework.boot.web.server.WebServerFactoryCustomizer
+import org.springframework.stereotype.Component
 
 /** Decides from the two ends of a connection whether it comes from this Mac or over Tailscale. */
 object PeerPolicy {
@@ -33,8 +33,11 @@ object PeerPolicy {
 
     private fun isTailscale(address: InetAddress): Boolean {
         val bytes = address.address
-        return if (address is Inet4Address) bytes[0].toInt() == 100 && (bytes[1].toInt() and 0xC0) == 0x40
-        else isTailscaleV6(bytes)
+        return if (address is Inet4Address) {
+            bytes[0].toInt() == 100 && (bytes[1].toInt() and 0xC0) == 0x40
+        } else {
+            isTailscaleV6(bytes)
+        }
     }
 
     private fun isTailscaleV6(bytes: ByteArray) =
@@ -57,9 +60,10 @@ class GuardedEndpoint : NioEndpoint() {
 
     override fun setSocketOptions(socket: SocketChannel): Boolean {
         val peer = runCatching { (socket.remoteAddress as InetSocketAddress).address }.getOrNull()
-        val allowed = runCatching {
-            PeerPolicy.allows(peer!!, (socket.localAddress as InetSocketAddress).address)
-        }.getOrDefault(false)
+        val allowed =
+            runCatching {
+                PeerPolicy.allows(peer!!, (socket.localAddress as InetSocketAddress).address)
+            }.getOrDefault(false)
         if (allowed) return super.setSocketOptions(socket)
 
         val now = System.currentTimeMillis()

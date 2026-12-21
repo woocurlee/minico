@@ -7,11 +7,6 @@ import com.minico.domain.ManagedService
 import com.minico.domain.ProcessManager
 import com.minico.domain.ServiceStatus
 import com.minico.repository.ManagedServiceRepository
-import org.slf4j.LoggerFactory
-import org.springframework.jdbc.core.JdbcTemplate
-import org.springframework.scheduling.TaskScheduler
-import org.springframework.scheduling.annotation.Scheduled
-import org.springframework.stereotype.Service
 import java.io.File
 import java.net.URI
 import java.net.http.HttpClient
@@ -20,10 +15,19 @@ import java.net.http.HttpResponse
 import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.TimeUnit
+import org.slf4j.LoggerFactory
+import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.scheduling.TaskScheduler
+import org.springframework.scheduling.annotation.Scheduled
+import org.springframework.stereotype.Service
 
 data class HealthResult(
-    val serviceId: Long, val scope: String, val endpoint: String,
-    val state: String, val checkedAt: Long, val reason: String,
+    val serviceId: Long,
+    val scope: String,
+    val endpoint: String,
+    val state: String,
+    val checkedAt: Long,
+    val reason: String,
     val failedAt: Long? = null,
 )
 
@@ -38,11 +42,18 @@ class HealthCheckService(
     private val services: ServiceManagementService? = null,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
-    private val client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(Duration.ofSeconds(3)).build()
+    private val client =
+        HttpClient
+            .newBuilder()
+            .version(
+                HttpClient.Version.HTTP_1_1,
+            ).connectTimeout(Duration.ofSeconds(3))
+            .build()
 
-    fun results(): List<HealthResult> = jdbc.query("SELECT result FROM health_results") { rs, _ ->
-        json.readValue<HealthResult>(rs.getString(1))
-    }
+    fun results(): List<HealthResult> =
+        jdbc.query("SELECT result FROM health_results") { rs, _ ->
+            json.readValue<HealthResult>(rs.getString(1))
+        }
 
     init {
         log.info("Monitoring sweep every {} seconds", props.healthCheck.intervalSeconds)
@@ -63,8 +74,11 @@ class HealthCheckService(
         if (svc.hold != null) return services?.getById(serviceId)?.status ?: svc.status
         val local = observe(svc, "Local", svc.healthUrl())
         val publicUrl = props.healthCheck.publicUrls[svc.name]
-        if (publicUrl != null) observe(svc, "Public", publicUrl)
-        else jdbc.update("DELETE FROM health_results WHERE service_id=? AND scope='Public'", svc.id)
+        if (publicUrl != null) {
+            observe(svc, "Public", publicUrl)
+        } else {
+            jdbc.update("DELETE FROM health_results WHERE service_id=? AND scope='Public'", svc.id)
+        }
         return local
     }
 
@@ -75,7 +89,11 @@ class HealthCheckService(
         if (first in results() && first.endpoint == (url ?: "PID")) observe(svc, first.scope, url)
     }
 
-    private fun observe(svc: ManagedService, scope: String, url: String?): ServiceStatus {
+    private fun observe(
+        svc: ManagedService,
+        scope: String,
+        url: String?,
+    ): ServiceStatus {
         val endpoint = url ?: "PID"
         val old = results().firstOrNull { it.serviceId == svc.id && it.scope == scope && it.endpoint == endpoint }
         val (status, reason) = probe(svc, url)
@@ -83,20 +101,35 @@ class HealthCheckService(
         // Failing is expected during a deliberate restart, so the clock towards an alert starts after it.
         val quiet = old?.state != "DOWN" && services?.isQuiet(svc.id) == true
         // An unconfirmed failure that nobody followed up, because minico or the Mac was off, is no evidence today.
-        val stale = old?.state == "PENDING" && now - old.checkedAt > 2 * maxOf(props.healthCheck.intervalSeconds * 1000, confirmAfter)
+        val stale =
+            old?.state == "PENDING" &&
+                now - old.checkedAt > 2 * maxOf(props.healthCheck.intervalSeconds * 1000, confirmAfter)
         val since = old?.failedAt?.takeUnless { quiet || stale } ?: now
-        val state = when {
-            status == ServiceStatus.RUNNING -> "UP"
-            // A reported outage stays open until the service answers.
-            old?.state == "DOWN" -> "DOWN"
-            status == ServiceStatus.UNKNOWN -> "UNKNOWN"
-            now - since < confirmAfter -> "PENDING"
-            else -> "DOWN"
-        }
-        val result = HealthResult(svc.id, scope, endpoint, state, now, reason,
-            since.takeIf { state == "PENDING" || state == "DOWN" })
+        val state =
+            when {
+                status == ServiceStatus.RUNNING -> "UP"
+                // A reported outage stays open until the service answers.
+                old?.state == "DOWN" -> "DOWN"
+                status == ServiceStatus.UNKNOWN -> "UNKNOWN"
+                now - since < confirmAfter -> "PENDING"
+                else -> "DOWN"
+            }
+        val result =
+            HealthResult(
+                svc.id,
+                scope,
+                endpoint,
+                state,
+                now,
+                reason,
+                since.takeIf { state == "PENDING" || state == "DOWN" },
+            )
         store(result)
-        if (scope == "Local") jdbc.update("UPDATE managed_services SET status=? WHERE id=? AND hold IS NULL", status.name, svc.id)
+        if (scope ==
+            "Local"
+        ) {
+            jdbc.update("UPDATE managed_services SET status=? WHERE id=? AND hold IS NULL", status.name, svc.id)
+        }
         // Changes only: a line per probe would be thousands a day.
         if (state != old?.state) log.info("{} [{}] {} -> {} ({})", svc.name, scope, old?.state ?: "new", state, reason)
         val label = "minico: ${svc.name} [$scope]"
@@ -113,18 +146,39 @@ class HealthCheckService(
      * alert again and report the recovery. Says nothing new if the owner already knows the service is down.
      */
     @Synchronized
-    fun reportDown(svc: ManagedService, reason: String) {
+    fun reportDown(
+        svc: ManagedService,
+        reason: String,
+    ) {
         val endpoint = svc.healthUrl() ?: "PID"
         val old = results().firstOrNull { it.serviceId == svc.id && it.scope == "Local" && it.endpoint == endpoint }
         val now = System.currentTimeMillis()
-        store(HealthResult(svc.id, "Local", endpoint, "DOWN", now, reason, old?.failedAt?.takeIf { old.state == "DOWN" } ?: now))
-        jdbc.update("UPDATE managed_services SET status=? WHERE id=? AND hold IS NULL", ServiceStatus.ERROR.name, svc.id)
+        store(
+            HealthResult(
+                svc.id,
+                "Local",
+                endpoint,
+                "DOWN",
+                now,
+                reason,
+                old?.failedAt?.takeIf { old.state == "DOWN" } ?: now,
+            ),
+        )
+        jdbc.update(
+            "UPDATE managed_services SET status=? WHERE id=? AND hold IS NULL",
+            ServiceStatus.ERROR.name,
+            svc.id,
+        )
         if (old?.state != "DOWN") alerts.send("minico: ${svc.name} [Deploy] DOWN — $reason")
     }
 
-    private fun store(result: HealthResult) = jdbc.update(
-        "INSERT OR REPLACE INTO health_results(service_id,scope,result) VALUES(?,?,?)",
-        result.serviceId, result.scope, json.writeValueAsString(result))
+    private fun store(result: HealthResult) =
+        jdbc.update(
+            "INSERT OR REPLACE INTO health_results(service_id,scope,result) VALUES(?,?,?)",
+            result.serviceId,
+            result.scope,
+            json.writeValueAsString(result),
+        )
 
     private val confirmAfter get() = props.healthCheck.confirmAfter.toMillis()
 
@@ -132,15 +186,30 @@ class HealthCheckService(
 
     internal fun probe(svc: ManagedService) = probe(svc, svc.healthUrl())
 
-    private fun probe(svc: ManagedService, url: String?): Pair<ServiceStatus, String> {
+    private fun probe(
+        svc: ManagedService,
+        url: String?,
+    ): Pair<ServiceStatus, String> {
         if (url == null) {
-            val pid = (services?.getById(svc.id) ?: svc).pid ?: return if (svc.processManager == ProcessManager.LAUNCHD)
-                ServiceStatus.STOPPED to "No process" else ServiceStatus.UNKNOWN to "No endpoint or PID"
-            return if (ProcessHandle.of(pid).isPresent) ServiceStatus.RUNNING to "PID alive"
-            else ServiceStatus.STOPPED to "PID absent"
+            val pid =
+                (services?.getById(svc.id) ?: svc).pid ?: return if (svc.processManager == ProcessManager.LAUNCHD) {
+                    ServiceStatus.STOPPED to "No process"
+                } else {
+                    ServiceStatus.UNKNOWN to "No endpoint or PID"
+                }
+            return if (ProcessHandle.of(pid).isPresent) {
+                ServiceStatus.RUNNING to "PID alive"
+            } else {
+                ServiceStatus.STOPPED to "PID absent"
+            }
         }
         return try {
-            val request = HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(5)).GET().build()
+            val request =
+                HttpRequest
+                    .newBuilder(URI.create(url))
+                    .timeout(Duration.ofSeconds(5))
+                    .GET()
+                    .build()
             val response = client.send(request, HttpResponse.BodyHandlers.ofString())
             val code = response.statusCode()
             when {
@@ -160,7 +229,10 @@ class HealthCheckService(
 internal fun ManagedService.healthUrl() = healthCheckUrl?.takeIf { it.isNotBlank() }
 
 @Service
-class MonitoringSlack(private val props: MinicoProperties, private val json: ObjectMapper) {
+class MonitoringSlack(
+    private val props: MinicoProperties,
+    private val json: ObjectMapper,
+) {
     private val log = LoggerFactory.getLogger(javaClass)
     private val client = HttpClient.newHttpClient()
 
@@ -176,18 +248,24 @@ class MonitoringSlack(private val props: MinicoProperties, private val json: Obj
             log.warn("Slack disabled: {}", message)
             return false
         }
-        val accepted = try {
-            val webhook = props.slack.webhookFile.takeIf { it.isNotBlank() }
-                ?.let { File(it).readText().trim() } ?: props.slack.webhookUrl
-            val request = HttpRequest.newBuilder(URI.create(webhook))
-                .timeout(Duration.ofSeconds(5)).header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(mapOf("text" to message))))
-                .build()
-            val response = client.send(request, HttpResponse.BodyHandlers.ofString())
-            response.statusCode() == 200 && response.body().trim() == "ok"
-        } catch (_: Exception) {
-            false
-        }
+        val accepted =
+            try {
+                val webhook =
+                    props.slack.webhookFile
+                        .takeIf { it.isNotBlank() }
+                        ?.let { File(it).readText().trim() } ?: props.slack.webhookUrl
+                val request =
+                    HttpRequest
+                        .newBuilder(URI.create(webhook))
+                        .timeout(Duration.ofSeconds(5))
+                        .header("Content-Type", "application/json")
+                        .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(mapOf("text" to message))))
+                        .build()
+                val response = client.send(request, HttpResponse.BodyHandlers.ofString())
+                response.statusCode() == 200 && response.body().trim() == "ok"
+            } catch (_: Exception) {
+                false
+            }
         if (!accepted) log.error("Slack acceptance unconfirmed")
         return accepted
     }

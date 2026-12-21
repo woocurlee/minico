@@ -1,25 +1,25 @@
 package com.minico.service
 
 import com.minico.config.MinicoProperties
-import com.minico.domain.ManagedService
 import com.minico.domain.BuildTool
 import com.minico.domain.DeploymentHistory
 import com.minico.domain.DeploymentStatus
+import com.minico.domain.ManagedService
 import com.minico.domain.ReleaseStage
 import com.minico.repository.DeploymentRepository
 import com.minico.repository.ManagedServiceRepository
-import org.slf4j.LoggerFactory
-import org.springframework.boot.context.event.ApplicationReadyEvent
-import org.springframework.context.event.EventListener
-import org.springframework.core.annotation.Order
-import org.springframework.stereotype.Service
-import org.springframework.web.servlet.mvc.method.annotation.SseEmitter
 import java.io.BufferedReader
 import java.io.File
 import java.io.InputStreamReader
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import kotlin.concurrent.thread
+import org.slf4j.LoggerFactory
+import org.springframework.boot.context.event.ApplicationReadyEvent
+import org.springframework.context.event.EventListener
+import org.springframework.core.annotation.Order
+import org.springframework.stereotype.Service
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter
 
 @Service
 class DeploymentService(
@@ -32,23 +32,28 @@ class DeploymentService(
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
-    fun deploy(serviceId: Long, triggeredBy: String = "manual"): Long {
-        val svc = serviceRepo.findById(serviceId)
-            ?: throw NoSuchElementException("Service $serviceId not found")
+    fun deploy(
+        serviceId: Long,
+        triggeredBy: String = "manual",
+    ): Long {
+        val svc =
+            serviceRepo.findById(serviceId)
+                ?: throw NoSuchElementException("Service $serviceId not found")
 
         if (props.serviceWhitelistEnabled && !svc.whitelisted) {
             throw IllegalStateException("배포가 허용되지 않은 서비스입니다: ${svc.name}")
         }
 
-        val deployment = deploymentRepo.save(
-            DeploymentHistory(
-                serviceId = serviceId,
-                branch = svc.branch,
-                status = DeploymentStatus.RUNNING,
-                triggeredBy = triggeredBy,
-                previousJarPath = svc.jarPath,
+        val deployment =
+            deploymentRepo.save(
+                DeploymentHistory(
+                    serviceId = serviceId,
+                    branch = svc.branch,
+                    status = DeploymentStatus.RUNNING,
+                    triggeredBy = triggeredBy,
+                    previousJarPath = svc.jarPath,
+                ),
             )
-        )
         return deployment.id
     }
 
@@ -56,15 +61,29 @@ class DeploymentService(
 
     private enum class Release { DEPLOY, ROLLBACK, ROLLOUT }
 
-    fun streamDeployment(deploymentId: Long, emitter: SseEmitter) = runRelease(deploymentId, emitter, Release.DEPLOY)
+    fun streamDeployment(
+        deploymentId: Long,
+        emitter: SseEmitter,
+    ) = runRelease(deploymentId, emitter, Release.DEPLOY)
 
-    fun streamRollback(rollbackId: Long, emitter: SseEmitter) = runRelease(rollbackId, emitter, Release.ROLLBACK)
+    fun streamRollback(
+        rollbackId: Long,
+        emitter: SseEmitter,
+    ) = runRelease(rollbackId, emitter, Release.ROLLBACK)
 
-    fun streamRollout(deploymentId: Long, emitter: SseEmitter) = runRelease(deploymentId, emitter, Release.ROLLOUT)
+    fun streamRollout(
+        deploymentId: Long,
+        emitter: SseEmitter,
+    ) = runRelease(deploymentId, emitter, Release.ROLLOUT)
 
-    private fun runRelease(id: Long, emitter: SseEmitter, kind: Release) {
-        val history = deploymentRepo.findById(id)
-            ?: return emitter.completeWithError(NoSuchElementException("Deployment $id not found"))
+    private fun runRelease(
+        id: Long,
+        emitter: SseEmitter,
+        kind: Release,
+    ) {
+        val history =
+            deploymentRepo.findById(id)
+                ?: return emitter.completeWithError(NoSuchElementException("Deployment $id not found"))
         val serviceId = history.serviceId
         val active = busy.putIfAbsent(serviceId, id)
         if (active != null) {
@@ -83,8 +102,11 @@ class DeploymentService(
                 }
                 // The same lock as start, stop and the other service operations.
                 serviceManagement.exclusively(serviceId) {
-                    if (kind == Release.ROLLOUT) restart(id, serviceId, emitter)
-                    else replace(id, serviceId, emitter, kind == Release.ROLLBACK)
+                    if (kind == Release.ROLLOUT) {
+                        restart(id, serviceId, emitter)
+                    } else {
+                        replace(id, serviceId, emitter, kind == Release.ROLLBACK)
+                    }
                 }
                 sendEvent(emitter, "step", "done")
                 emitter.complete()
@@ -102,7 +124,11 @@ class DeploymentService(
     }
 
     /** Starts the current files again. There is no other version to go back to if that fails. */
-    private fun restart(id: Long, serviceId: Long, emitter: SseEmitter) {
+    private fun restart(
+        id: Long,
+        serviceId: Long,
+        emitter: SseEmitter,
+    ) {
         val svc = serviceManagement.getById(serviceId)
         serviceManagement.requireReleasable(serviceId)
         val wasActive = serviceManagement.isActive(serviceId)
@@ -122,7 +148,12 @@ class DeploymentService(
         }
     }
 
-    private fun replace(id: Long, serviceId: Long, emitter: SseEmitter, rollback: Boolean) {
+    private fun replace(
+        id: Long,
+        serviceId: Long,
+        emitter: SseEmitter,
+        rollback: Boolean,
+    ) {
         val svc = serviceManagement.getById(serviceId)
         val files = ReleaseFiles(svc, props.releasesDir)
         if (rollback) {
@@ -153,9 +184,12 @@ class DeploymentService(
             val jar = installed.absolutePath.takeIf { svc.buildTool == BuildTool.GRADLE }
             if (jar != null) serviceRepo.updateJarPath(serviceId, jar)
             val pid = startVerified(serviceId, emitter)
-            if (rollback) deploymentRepo.finish(id, DeploymentStatus.ROLLED_BACK)
-            else files.commit(installed) {
-                deploymentRepo.finish(id, DeploymentStatus.SUCCESS, jarPath = jar)
+            if (rollback) {
+                deploymentRepo.finish(id, DeploymentStatus.ROLLED_BACK)
+            } else {
+                files.commit(installed) {
+                    deploymentRepo.finish(id, DeploymentStatus.SUCCESS, jarPath = jar)
+                }
             }
             sendEvent(emitter, "info", "정상 실행을 확인했습니다 — PID $pid")
         } catch (e: Exception) {
@@ -171,29 +205,61 @@ class DeploymentService(
         files.discard()
     }
 
-    private class Outcome(val stage: ReleaseStage, val text: String, val filesRestored: Boolean = true)
+    private class Outcome(
+        val stage: ReleaseStage,
+        val text: String,
+        val filesRestored: Boolean = true,
+    )
 
-    private class ReleaseFailure(message: String, cause: Throwable?) : Exception(message, cause)
+    private class ReleaseFailure(
+        message: String,
+        cause: Throwable?,
+    ) : Exception(message, cause)
 
     /** Puts the previous files back and, if the service ran before, makes sure that it runs again. */
-    private fun undo(id: Long, svc: ManagedService, files: ReleaseFiles, wasActive: Boolean, replacing: Boolean,
-                     before: String, emitter: SseEmitter): Outcome {
+    private fun undo(
+        id: Long,
+        svc: ManagedService,
+        files: ReleaseFiles,
+        wasActive: Boolean,
+        replacing: Boolean,
+        before: String,
+        emitter: SseEmitter,
+    ): Outcome {
         val hadVersion = files.captured
         try {
             files.restore()
             if (replacing && svc.buildTool == BuildTool.GRADLE) serviceRepo.updateJarPath(svc.id, svc.jarPath)
         } catch (e: Exception) {
             log.error("Restoring the files of '{}' failed", svc.name, e)
-            if (!replacing) return Outcome(ReleaseStage.KEPT, "실행 중인 프로세스는 건드리지 않았지만 $before 파일을 되돌리지 못했습니다 " +
-                "(${reason(e)}). 다시 배포하거나 롤백하기 전에는 재시작하지 마세요.", filesRestored = false)
-            return Outcome(ReleaseStage.DOWN, "$before 파일도 되돌리지 못했습니다 (${reason(e)}). ${remains(svc.id)}", filesRestored = false)
+            if (!replacing) {
+                return Outcome(
+                    ReleaseStage.KEPT,
+                    "실행 중인 프로세스는 건드리지 않았지만 $before 파일을 되돌리지 못했습니다 " +
+                        "(${reason(e)}). 다시 배포하거나 롤백하기 전에는 재시작하지 마세요.",
+                    filesRestored = false,
+                )
+            }
+            return Outcome(
+                ReleaseStage.DOWN,
+                "$before 파일도 되돌리지 못했습니다 (${reason(e)}). ${remains(svc.id)}",
+                filesRestored = false,
+            )
         }
         val warning = files.warning?.let { " $it" }.orEmpty()
         try {
             if (!wasActive) {
                 if (replacing) stopAgain(svc)
-                return Outcome(ReleaseStage.STOPPED, (if (hadVersion) "서비스가 실행 중이 아니었으므로 파일만 되돌리고 시작하지 않았습니다."
-                    else "되돌릴 이전 버전이 없고 서비스는 실행 중이 아닙니다.") + warning)
+                return Outcome(
+                    ReleaseStage.STOPPED,
+                    (
+                        if (hadVersion) {
+                            "서비스가 실행 중이 아니었으므로 파일만 되돌리고 시작하지 않았습니다."
+                        } else {
+                            "되돌릴 이전 버전이 없고 서비스는 실행 중이 아닙니다."
+                        }
+                    ) + warning,
+                )
             }
             if (!replacing && waitUntil(10_000, every = 500) { health.isHealthy(svc) }) {
                 return Outcome(ReleaseStage.KEPT, "서비스는 중단되지 않았고 기존 버전이 계속 실행 중입니다.$warning")
@@ -209,13 +275,25 @@ class DeploymentService(
         }
     }
 
-    private fun startVerified(serviceId: Long, emitter: SseEmitter): Long {
+    private fun startVerified(
+        serviceId: Long,
+        emitter: SseEmitter,
+    ): Long {
         serviceManagement.stopForRelease(serviceId)
         val svc = serviceManagement.start(serviceId)
         val pid = checkNotNull(svc.pid) { "프로세스가 시작 직후 종료되었습니다. 서비스 로그를 확인하세요" }
         sendEvent(emitter, "step", "health_check")
-        sendEvent(emitter, "info", if (svc.healthUrl() != null) "PID $pid 응답 확인 중 (최대 ${props.deployment.healthTimeout.seconds}초)"
-            else "헬스체크 URL이 없어 PID ${pid}이(가) ${props.deployment.minUptime.seconds}초 동안 유지되는지만 확인합니다")
+        sendEvent(
+            emitter,
+            "info",
+            if (svc.healthUrl() !=
+                null
+            ) {
+                "PID $pid 응답 확인 중 (최대 ${props.deployment.healthTimeout.seconds}초)"
+            } else {
+                "헬스체크 URL이 없어 PID ${pid}이(가) ${props.deployment.minUptime.seconds}초 동안 유지되는지만 확인합니다"
+            },
+        )
         verification.await(svc, pid)
         return pid
     }
@@ -226,12 +304,20 @@ class DeploymentService(
     }
 
     private fun remains(serviceId: Long) =
-        if (runCatching { serviceManagement.isProcessAlive(serviceId) }.getOrDefault(false))
+        if (runCatching { serviceManagement.isProcessAlive(serviceId) }.getOrDefault(false)) {
             "프로세스는 실행 중이지만 정상 상태를 확인하지 못했습니다."
-        else "서비스가 중단된 상태입니다."
+        } else {
+            "서비스가 중단된 상태입니다."
+        }
 
     /** Records a failed release and alerts if it left the service down. */
-    private fun record(id: Long, svc: ManagedService, stage: ReleaseStage, message: String, cause: Throwable? = null): ReleaseFailure {
+    private fun record(
+        id: Long,
+        svc: ManagedService,
+        stage: ReleaseStage,
+        message: String,
+        cause: Throwable? = null,
+    ): ReleaseFailure {
         deploymentRepo.finish(id, DeploymentStatus.FAILED, message, stage)
         if (stage == ReleaseStage.DOWN) health.reportDown(svc, message)
         return ReleaseFailure(message, cause)
@@ -241,7 +327,12 @@ class DeploymentService(
 
     // --- releases that were cut off because minico died ---
 
-    private class Interrupted(val release: DeploymentHistory, val files: ReleaseFiles, val pid: Long?, val problem: String?)
+    private class Interrupted(
+        val release: DeploymentHistory,
+        val files: ReleaseFiles,
+        val pid: Long?,
+        val problem: String?,
+    )
 
     private val interrupted = mutableListOf<Interrupted>()
 
@@ -258,14 +349,19 @@ class DeploymentService(
             log.warn("Release {} of '{}' was interrupted ({})", release.id, svc.name, release.stage)
             busy[svc.id] = release.id
             val files = ReleaseFiles(svc.copy(jarPath = release.previousJarPath), props.releasesDir)
-            val problem = runCatching {
-                if (files.captured) {
-                    files.restore()
-                    if (svc.buildTool == BuildTool.GRADLE) serviceRepo.updateJarPath(svc.id, release.previousJarPath)
-                }
-                // It may run the new version, which nobody has checked.
-                if (release.stage == ReleaseStage.REPLACING) serviceManagement.stopForRelease(svc.id)
-            }.onFailure { log.error("Cannot restore '{}'", svc.name, it) }.exceptionOrNull()?.let(::reason)
+            val problem =
+                runCatching {
+                    if (files.captured) {
+                        files.restore()
+                        if (svc.buildTool ==
+                            BuildTool.GRADLE
+                        ) {
+                            serviceRepo.updateJarPath(svc.id, release.previousJarPath)
+                        }
+                    }
+                    // It may run the new version, which nobody has checked.
+                    if (release.stage == ReleaseStage.REPLACING) serviceManagement.stopForRelease(svc.id)
+                }.onFailure { log.error("Cannot restore '{}'", svc.name, it) }.exceptionOrNull()?.let(::reason)
             val pid = runCatching { serviceManagement.getById(svc.id).pid?.takeIf(Processes::isAlive) }.getOrNull()
             interrupted += Interrupted(release, files, pid, problem)
         }
@@ -294,7 +390,10 @@ class DeploymentService(
         val svc = serviceManagement.getById(item.release.serviceId)
         val start = "진행 중에 minico가 종료되었습니다."
         val hadVersion = item.files.captured
-        val warning = item.files.warning?.let { " $it" }.orEmpty()
+        val warning =
+            item.files.warning
+                ?.let { " $it" }
+                .orEmpty()
         if (item.problem != null) {
             record(id, svc, ReleaseStage.DOWN, "$start 이전 버전으로 되돌리지 못했습니다: ${item.problem}. ${remains(svc.id)}")
             return // keeps the files
@@ -311,25 +410,48 @@ class DeploymentService(
             when {
                 // Without a version to go back to, it was a rollout, a first deployment, or already confirmed and
                 // filed. These files have now been started and checked, which is all that was missing.
-                !hadVersion && item.release.stage == ReleaseStage.REPLACING -> deploymentRepo.finish(id,
-                    if (item.release.triggeredBy == "rollback") DeploymentStatus.ROLLED_BACK else DeploymentStatus.SUCCESS, jarPath = svc.jarPath)
+                !hadVersion && item.release.stage == ReleaseStage.REPLACING ->
+                    deploymentRepo.finish(
+                        id,
+                        if (item.release.triggeredBy ==
+                            "rollback"
+                        ) {
+                            DeploymentStatus.ROLLED_BACK
+                        } else {
+                            DeploymentStatus.SUCCESS
+                        },
+                        jarPath = svc.jarPath,
+                    )
                 pid == item.pid -> record(id, svc, ReleaseStage.KEPT, "$start 서비스는 중단되지 않았고 기존 버전이 계속 실행 중입니다.$warning")
                 else -> record(id, svc, ReleaseStage.RESTORED, "$start 이전 버전으로 다시 시작했고 정상 실행을 확인했습니다.$warning")
             }
         } catch (e: Exception) {
-            record(id, svc, ReleaseStage.DOWN, "$start 이전 버전이 정상 실행되지 않습니다: ${reason(e)}. ${remains(svc.id)}$warning", e)
+            record(
+                id,
+                svc,
+                ReleaseStage.DOWN,
+                "$start 이전 버전이 정상 실행되지 않습니다: ${reason(e)}. ${remains(svc.id)}$warning",
+                e,
+            )
         }
         item.files.discard()
     }
 
-    private fun build(id: Long, svc: ManagedService, emitter: SseEmitter): File {
+    private fun build(
+        id: Long,
+        svc: ManagedService,
+        emitter: SseEmitter,
+    ): File {
         fun run(vararg args: String) {
             val exit = runCommand(args.toList(), svc.workingDir, emitter)
             check(exit == 0) { "${args.joinToString(" ")} (종료 코드 $exit)" }
         }
         sendEvent(emitter, "step", "git_pull")
         run("git", "pull", "origin", svc.branch)
-        runCapture(listOf("git", "rev-parse", "--short", "HEAD"), svc.workingDir)?.trim()?.takeIf { it.isNotEmpty() }?.let { hash ->
+        runCapture(
+            listOf("git", "rev-parse", "--short", "HEAD"),
+            svc.workingDir,
+        )?.trim()?.takeIf { it.isNotEmpty() }?.let { hash ->
             deploymentRepo.updateCommit(id, hash)
             sendEvent(emitter, "info", "Commit: $hash")
         }
@@ -345,8 +467,9 @@ class DeploymentService(
     }
 
     fun rollout(serviceId: Long): Long {
-        val svc = serviceRepo.findById(serviceId)
-            ?: throw NoSuchElementException("Service $serviceId not found")
+        val svc =
+            serviceRepo.findById(serviceId)
+                ?: throw NoSuchElementException("Service $serviceId not found")
         if (props.serviceWhitelistEnabled && !svc.whitelisted) {
             throw IllegalStateException("배포가 허용되지 않은 서비스입니다: ${svc.name}")
         }
@@ -355,50 +478,62 @@ class DeploymentService(
                 "현재 JAR 파일이 없습니다. 먼저 배포를 실행하세요."
             }
         }
-        val deployment = deploymentRepo.save(
-            DeploymentHistory(
-                serviceId = serviceId,
-                branch = svc.branch,
-                status = DeploymentStatus.RUNNING,
-                triggeredBy = "rollout",
-                previousJarPath = svc.jarPath,
-                jarPath = svc.jarPath,
+        val deployment =
+            deploymentRepo.save(
+                DeploymentHistory(
+                    serviceId = serviceId,
+                    branch = svc.branch,
+                    status = DeploymentStatus.RUNNING,
+                    triggeredBy = "rollout",
+                    previousJarPath = svc.jarPath,
+                    jarPath = svc.jarPath,
+                ),
             )
-        )
         return deployment.id
     }
 
     fun rollback(serviceId: Long): Long {
-        val svc = serviceRepo.findById(serviceId)
-            ?: throw NoSuchElementException("Service $serviceId not found")
+        val svc =
+            serviceRepo.findById(serviceId)
+                ?: throw NoSuchElementException("Service $serviceId not found")
 
-        val previousArtifact = if (svc.buildTool == BuildTool.NPM) {
-            File(props.releasesDir, "${svc.name}/previous_build")
-        } else {
-            File(props.releasesDir, "${svc.name}/previous.jar")
-        }
+        val previousArtifact =
+            if (svc.buildTool == BuildTool.NPM) {
+                File(props.releasesDir, "${svc.name}/previous_build")
+            } else {
+                File(props.releasesDir, "${svc.name}/previous.jar")
+            }
         require(previousArtifact.exists()) {
-            if (svc.buildTool == BuildTool.NPM) "이전 빌드 결과물이 없습니다 (아직 배포 이력이 없거나 첫 배포입니다)"
-            else "이전 버전 JAR가 없습니다 (아직 배포 이력이 없거나 첫 배포입니다)"
+            if (svc.buildTool == BuildTool.NPM) {
+                "이전 빌드 결과물이 없습니다 (아직 배포 이력이 없거나 첫 배포입니다)"
+            } else {
+                "이전 버전 JAR가 없습니다 (아직 배포 이력이 없거나 첫 배포입니다)"
+            }
         }
 
-        val rollback = deploymentRepo.save(
-            DeploymentHistory(
-                serviceId = serviceId,
-                branch = svc.branch,
-                status = DeploymentStatus.RUNNING,
-                triggeredBy = "rollback",
-                previousJarPath = svc.jarPath,
-                jarPath = previousArtifact.absolutePath,
+        val rollback =
+            deploymentRepo.save(
+                DeploymentHistory(
+                    serviceId = serviceId,
+                    branch = svc.branch,
+                    status = DeploymentStatus.RUNNING,
+                    triggeredBy = "rollback",
+                    previousJarPath = svc.jarPath,
+                    jarPath = previousArtifact.absolutePath,
+                ),
             )
-        )
         return rollback.id
     }
 
-    private fun runCommand(cmd: List<String>, workingDir: String, emitter: SseEmitter): Int {
-        val pb = ProcessBuilder(cmd)
-            .directory(File(workingDir))
-            .redirectErrorStream(true)
+    private fun runCommand(
+        cmd: List<String>,
+        workingDir: String,
+        emitter: SseEmitter,
+    ): Int {
+        val pb =
+            ProcessBuilder(cmd)
+                .directory(File(workingDir))
+                .redirectErrorStream(true)
         val process = pb.start()
         BufferedReader(InputStreamReader(process.inputStream)).use { reader ->
             reader.lines().forEach { line -> sendEvent(emitter, "log", line) }
@@ -406,23 +541,41 @@ class DeploymentService(
         return process.waitFor()
     }
 
-    private fun runCapture(cmd: List<String>, workingDir: String): String? {
-        return try {
+    private fun runCapture(
+        cmd: List<String>,
+        workingDir: String,
+    ): String? =
+        try {
             val process = ProcessBuilder(cmd).directory(File(workingDir)).start()
-            process.inputStream.bufferedReader().readText().also { process.waitFor() }
-        } catch (_: Exception) { null }
-    }
+            process.inputStream
+                .bufferedReader()
+                .readText()
+                .also { process.waitFor() }
+        } catch (_: Exception) {
+            null
+        }
 
-    private fun findJar(workingDir: String): File? {
-        return File(workingDir, "build/libs").listFiles()
+    private fun findJar(workingDir: String): File? =
+        File(workingDir, "build/libs")
+            .listFiles()
             ?.filter { it.name.endsWith(".jar") && !it.name.endsWith("-plain.jar") }
             ?.maxByOrNull { it.lastModified() }
-    }
 
-    private fun sendEvent(emitter: SseEmitter, name: String, data: String) {
+    private fun sendEvent(
+        emitter: SseEmitter,
+        name: String,
+        data: String,
+    ) {
         try {
-            emitter.send(SseEmitter.event().name(name).data(data).build())
-        } catch (_: Exception) {}
+            emitter.send(
+                SseEmitter
+                    .event()
+                    .name(name)
+                    .data(data)
+                    .build(),
+            )
+        } catch (_: Exception) {
+        }
     }
 
     private companion object {

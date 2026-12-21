@@ -1,14 +1,14 @@
 package com.minico.service
 
 import com.minico.config.MinicoProperties
-import org.springframework.http.HttpStatus
-import org.springframework.stereotype.Service
-import org.springframework.web.server.ResponseStatusException
-import org.springframework.web.servlet.mvc.method.annotation.SseEmitter
 import java.io.File
 import java.io.RandomAccessFile
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import org.springframework.http.HttpStatus
+import org.springframework.stereotype.Service
+import org.springframework.web.server.ResponseStatusException
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter
 
 data class LogEntry(
     val line: String,
@@ -17,16 +17,21 @@ data class LogEntry(
 )
 
 @Service
-class LogService(private val props: MinicoProperties) {
-
+class LogService(
+    private val props: MinicoProperties,
+) {
     private val tailExecutors = ConcurrentHashMap<String, java.util.concurrent.ExecutorService>()
-    private val LOG_PATTERN = Regex("""(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3}) \[.+?] (ERROR|WARN|INFO|DEBUG|TRACE) .* - (.*)""")
-    private val ANSI_ESCAPE = Regex("""\[[0-9;]*m""")
+    private val logPattern =
+        Regex("""(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3}) \[.+?] (ERROR|WARN|INFO|DEBUG|TRACE) .* - (.*)""")
+    private val ansiEscape = Regex("""\[[0-9;]*m""")
 
     fun getLogDir(serviceName: String) = child(File(props.logDir), serviceName)
 
     /** Names come from the URL, so they must not lead outside the log directory. */
-    private fun child(dir: File, name: String): File {
+    private fun child(
+        dir: File,
+        name: String,
+    ): File {
         if (name.isBlank() || name == "." || name == ".." || name.any { it == '/' || it == '\\' || it == '\u0000' }) {
             throw ResponseStatusException(HttpStatus.BAD_REQUEST)
         }
@@ -45,21 +50,23 @@ class LogService(private val props: MinicoProperties) {
         lines: Int = 200,
         fileName: String? = null,
     ): List<LogEntry> {
-        val logFile = if (fileName != null) {
-            child(getLogDir(serviceName), fileName)
-        } else {
-            File(getLogDir(serviceName), "$serviceName.log")
-        }
+        val logFile =
+            if (fileName != null) {
+                child(getLogDir(serviceName), fileName)
+            } else {
+                File(getLogDir(serviceName), "$serviceName.log")
+            }
         if (!logFile.exists()) return emptyList()
 
         val allLines = logFile.readLines().map { stripAnsi(it) }
-        val filtered = allLines
-            .filter { line -> level == null || extractLevel(line) == level }
-            .filter { line -> keyword == null || line.contains(keyword, ignoreCase = true) }
-            .takeLast(lines)
+        val filtered =
+            allLines
+                .filter { line -> level == null || extractLevel(line) == level }
+                .filter { line -> keyword == null || line.contains(keyword, ignoreCase = true) }
+                .takeLast(lines)
 
         return filtered.map { line ->
-            val match = LOG_PATTERN.find(line)
+            val match = logPattern.find(line)
             LogEntry(
                 line = line,
                 level = match?.groupValues?.get(2) ?: extractLevel(line),
@@ -69,7 +76,11 @@ class LogService(private val props: MinicoProperties) {
     }
 
     /** Streams until the client leaves or [allowed], checked every two seconds, turns false. */
-    fun tailLog(serviceName: String, emitter: SseEmitter, allowed: () -> Boolean) {
+    fun tailLog(
+        serviceName: String,
+        emitter: SseEmitter,
+        allowed: () -> Boolean,
+    ) {
         val logDir = getLogDir(serviceName)
         val key = "${serviceName}_${System.currentTimeMillis()}"
         val executor = Executors.newSingleThreadExecutor()
@@ -94,10 +105,11 @@ class LogService(private val props: MinicoProperties) {
                     val line = raf.readLine()
                     if (line != null) {
                         emitter.send(
-                            SseEmitter.event()
+                            SseEmitter
+                                .event()
                                 .name("log")
                                 .data(stripAnsi(line))
-                                .build()
+                                .build(),
                         )
                     } else {
                         Thread.sleep(300)
@@ -133,30 +145,36 @@ class LogService(private val props: MinicoProperties) {
         }
     }
 
-    private fun stripAnsi(line: String) = ANSI_ESCAPE.replace(line, "")
+    private fun stripAnsi(line: String) = ansiEscape.replace(line, "")
 
-    private fun extractLevel(line: String): String {
-        return when {
+    private fun extractLevel(line: String): String =
+        when {
             line.contains(" ERROR ") -> "ERROR"
-            line.contains(" WARN ")  -> "WARN"
-            line.contains(" INFO ")  -> "INFO"
+            line.contains(" WARN ") -> "WARN"
+            line.contains(" INFO ") -> "INFO"
             line.contains(" DEBUG ") -> "DEBUG"
             line.contains(" TRACE ") -> "TRACE"
             else -> "INFO"
         }
-    }
 
     fun cleanOldLogs() {
-        val cutoff = java.time.LocalDate.now().minusDays(props.logRetentionDays.toLong())
-        File(props.logDir).walkTopDown()
+        val cutoff =
+            java.time.LocalDate
+                .now()
+                .minusDays(props.logRetentionDays.toLong())
+        File(props.logDir)
+            .walkTopDown()
             .filter { it.isFile && it.extension == "log" }
             .filter { file ->
                 // match files like service.2025-05-09.log
                 val datePart = file.nameWithoutExtension.substringAfterLast(".")
                 try {
-                    java.time.LocalDate.parse(datePart).isBefore(cutoff)
-                } catch (_: Exception) { false }
-            }
-            .forEach { it.delete() }
+                    java.time.LocalDate
+                        .parse(datePart)
+                        .isBefore(cutoff)
+                } catch (_: Exception) {
+                    false
+                }
+            }.forEach { it.delete() }
     }
 }
