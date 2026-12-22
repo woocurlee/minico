@@ -1,10 +1,6 @@
-# minico AI Instructions
+# Service AI Instructions
 
-이 지침은 사용하는 AI 클라이언트와 관계없이 이 저장소의 모든 작업에 적용된다. `CLAUDE.md`와 `AGENTS.md`는 이 파일을 읽게 하는 진입 파일이다.
-
-Mac Mini 위에서 실행되는 서비스들을 관리하는 자체 호스팅 대시보드. Kotlin/Spring Boot 백엔드 + React/TypeScript 프론트엔드로 구성되며, 서비스 생명주기 관리, 배포 자동화, 실시간 로그 뷰어, 헬스체크, 메트릭 수집 기능을 제공한다.
-
----
+These instructions apply regardless of the AI client used for this service repository.
 
 ## Shared conventions
 
@@ -17,17 +13,14 @@ Mac Mini 위에서 실행되는 서비스들을 관리하는 자체 호스팅 �
 
 ## Service context
 
+- Purpose: Mac Mini 위에서 실행되는 서비스들을 관리하는 자체 호스팅 대시보드. 서비스 생명주기 관리, 배포 자동화, 실시간 로그 뷰어, 헬스체크, 메트릭 수집 기능을 제공한다.
+- Primary stack: Kotlin/Spring Boot 백엔드 + React/TypeScript 프론트엔드, SQLite. 자세한 버전은 아래 스택 표 참고.
 - Related Jira project: MNCO
-- Related second-brain service document: second-brain `services/minico/README.md`
+- Related second-brain service document (required): second-brain `services/minico/README.md`
 
-### 커밋 전 검사
+## Architecture
 
-- 백엔드: `./gradlew build` (컴파일, 전체 테스트, ktlint 검사). ktlint만 볼 때는 `./gradlew ktlintCheck`, 자동 수정은 `./gradlew ktlintFormat`이며 수정 후 diff를 다시 확인한다. launchd 통합 테스트가 있어 macOS에서 10분 안팎 걸리며, 시간에 민감하므로 다른 무거운 작업과 함께 실행하지 않는다.
-- 프론트엔드: `cd frontend && npm ci && npm run build` (타입 검사와 번들 빌드). 별도 lint와 테스트 명령은 없다.
-
----
-
-## 스택
+### 스택
 
 | 영역 | 기술 |
 |---|---|
@@ -37,9 +30,7 @@ Mac Mini 위에서 실행되는 서비스들을 관리하는 자체 호스팅 �
 | 실시간 통신 | SSE (Server-Sent Events) |
 | 배포 방식 | git pull → gradlew build → JAR 교체 |
 
----
-
-## 디렉토리 구조
+### 디렉토리 구조
 
 ```
 minico/
@@ -68,25 +59,7 @@ minico/
 └── releases/            # 롤백용 이전 JAR 백업
 ```
 
----
-
-## 빌드 & 실행
-
-```bash
-# 백엔드 빌드 및 실행
-./gradlew bootRun                  # http://localhost:9090
-
-# 프론트엔드 개발 서버 (별도 터미널)
-cd frontend && npm install && npm run dev   # http://localhost:5173 → :9090 프록시
-
-# 배포 JAR 빌드
-./gradlew build                    # build/libs/ 에 JAR 생성
-cd frontend && npm run build       # src/main/resources/static/ 에 번들 출력
-```
-
----
-
-## 주요 API 엔드포인트
+### 주요 API 엔드포인트
 
 ```
 # 인증
@@ -129,9 +102,7 @@ GET    /api/system/backups                                  # 마지막 백업 �
 POST   /api/system/restart
 ```
 
----
-
-## 설정 (application.yml)
+### 설정 (application.yml)
 
 ```yaml
 minico:
@@ -179,11 +150,9 @@ minico:
     # 서비스 추가 시 여기에 항목 추가 (아래 '서비스 추가 방법' 참고)
 ```
 
----
+### 관리 중인 서비스
 
-## 관리 중인 서비스
-
-### bookview
+#### bookview
 
 개인 독서 기록 및 책 관리 웹 서비스.
 
@@ -212,85 +181,9 @@ $time_iso8601|$server_name|$status|$request_time|$body_bytes_sent|$request_metho
 `NginxLogParserService`가 60초마다 파싱하여 `RequestMetricsService`에 집계한다.  
 스캐너성 요청(wordpress, php, .env 등) 및 status 444는 자동으로 제외된다.
 
----
+### 모니터링 기능 상세
 
-## 새 서비스 추가 방법
-
-서비스를 추가할 때는 아래 항목을 모두 검토하고, `AI-INSTRUCTIONS.md`의 '관리 중인 서비스' 섹션에 동일한 형식으로 문서를 추가한다.
-
-### 1. 대시보드에서 서비스 등록
-
-`/services` 페이지 → "서비스 추가" 버튼에서 아래 필드를 입력한다.
-
-| 필드 | 설명 |
-|---|---|
-| `name` | 영문 slug (API 경로, 로그 디렉토리명으로 사용됨) |
-| `displayName` | UI에 표시할 이름 |
-| `port` | 서비스 리스닝 포트 (중지 후 포트가 비었는지, 다른 프로세스가 쓰는지 확인에 사용) |
-| `workingDir` | 서비스 작업 디렉토리 절대 경로 |
-| `startCommand` | 실행 명령어 (`{jar_path}` 변수 사용 가능) |
-| `buildTool` | `GRADLE`(기본) 또는 `NPM` — 배포 시 빌드 파이프라인 분기 (아래 참고) |
-| `jarPath` | JAR 파일 경로 (Spring Boot 서비스의 경우) |
-| `gitRepo` | Git 저장소 URL (배포 시 git pull 대상) |
-| `branch` | 배포 브랜치 (기본 main) |
-| `healthCheckUrl` | HTTP 헬스체크 URL (없으면 PID 기반 체크) |
-| `envFile` | `.env` 파일 경로 (KEY=VALUE 형식, 선택) |
-| `enabled` | true면 minico 시작 시(독립 실행이면 로그인 시에도) 서비스 자동 시작, UI에서 중지한 서비스는 제외. false면 헬스체크 스킵 및 시작 차단 |
-| `whitelisted` | false면 배포 버튼 비활성화 |
-
-### 2. nginx 로그 통합 (해당하는 경우)
-
-nginx가 해당 서비스의 트래픽을 프록시하고 메트릭을 수집하려면 `application-prod.yml`에 추가한다:
-
-```yaml
-minico:
-  nginx-logs:
-    {서비스명}: /opt/homebrew/var/log/nginx/{서비스명}.access.log
-```
-
-nginx 설정에서 log_format을 아래와 같이 지정해야 파싱이 동작한다:
-
-```nginx
-log_format metrics '$time_iso8601|$server_name|$status|$request_time|$body_bytes_sent|$request_method|$uri|$query_string|$http_user_agent';
-access_log /opt/homebrew/var/log/nginx/{서비스명}.access.log metrics;
-```
-
-### 3. 메트릭 수동 인제스트 (nginx 없는 경우)
-
-서비스 자체에서 아래 엔드포인트를 호출하면 메트릭이 수집된다:
-
-```
-POST /api/metrics/ingest?service={서비스명}&status={HTTP_STATUS}&latency={ms}
-```
-
-로그인 세션이 필요하며 봇 토큰으로는 호출할 수 없다.
-
-### 4. 이 문서 업데이트
-
-`관리 중인 서비스` 섹션에 아래 템플릿을 복사해서 추가한다:
-
-```markdown
-### {서비스명}
-
-{서비스 설명}
-
-| 항목 | 내용 |
-|---|---|
-| 런타임 | JVM / Node / Python 등 |
-| 포트 | {포트} |
-| Git 저장소 | {URL} |
-| 브랜치 | main |
-| 헬스체크 | HTTP / PID |
-
-**nginx 로그 통합** (해당하는 경우)
-...
-```
-
----
-
-## 모니터링 기능 상세
-
-### 로그 (`/logs`)
+#### 로그 (`/logs`)
 
 - 서비스별 로그 디렉토리 (`logs/{serviceName}/`) 에서 파일 목록 제공
 - 레벨 필터 (ERROR / WARN / INFO / DEBUG), 키워드 검색, 라인 수 지정
@@ -298,7 +191,7 @@ POST /api/metrics/ingest?service={서비스명}&status={HTTP_STATUS}&latency={ms
 - ANSI 이스케이프 코드 자동 제거
 - 30일 경과 로그 자동 삭제 (스케줄러)
 
-### 배포 (`/deployments`)
+#### 배포 (`/deployments`)
 
 전체 파이프라인은 SSE로 실시간 출력된다.
 
@@ -317,7 +210,7 @@ POST /api/metrics/ingest?service={서비스명}&status={HTTP_STATUS}&latency={ms
 - NPM 서비스의 "이전 버전"은 `.next`, `node_modules`, Git 커밋이다. DB와 env 파일은 되돌리지 않는다. 자세한 내용은 `docs/deployments.md`
 - 배포 이력 최근 20건 조회 (`/deployments/{serviceId}/history`). 롤백은 보관된 직전 버전 하나만 가능하다
 
-### 헬스체크
+#### 헬스체크
 
 - 60초 주기로 모든 enabled 서비스 체크 (스케줄러, 점검끼리 겹치지 않음)
 - HTTP 헬스체크 URL이 있으면 GET 요청 후 2xx 확인 (`/health`로 끝나면 200과 `status: UP`)
@@ -326,7 +219,7 @@ POST /api/metrics/ingest?service={서비스명}&status={HTTP_STATUS}&latency={ms
 - 중지한 서비스는 검사하지 않고, 배포·전환 중과 시작 후 2분 동안의 실패는 알리지 않는다
 - RUNNING → 비정상 전환 및 복구 시 Slack 웹훅·이메일 알림 (각각 설정 시, 채널별 독립 전송)
 
-### 메트릭 (`/metrics`)
+#### 메트릭 (`/metrics`)
 
 - **자동 수집**: `RequestMetricsFilter`가 minico API 요청을 계측
 - **nginx 파싱**: `NginxLogParserService`가 60초마다 nginx access log 파싱
@@ -334,7 +227,7 @@ POST /api/metrics/ingest?service={서비스명}&status={HTTP_STATUS}&latency={ms
 - 1분 버킷으로 SQLite에 upsert 집계 (success/4xx/5xx/latency)
 - 1h / 24h / 7d 기간별 차트 (Recharts 라인·바 차트)
 
-### 데이터베이스 백업
+#### 데이터베이스 백업
 
 - 매일 03:30(Asia/Seoul), 놓쳤으면 시작 2분 뒤 실행. 실패 시 1시간마다 재시도 (`BackupService`)
 - 전용 스레드에서 실행되어 헬스체크와 스케줄러를 막지 않으며, 동시에 두 번 실행되지 않음
@@ -344,7 +237,7 @@ POST /api/metrics/ingest?service={서비스명}&status={HTTP_STATUS}&latency={ms
 - 마지막 성공 시각·크기·상태는 `/system`에 표시. 다운로드·복원 API는 없음
 - 복원 절차: `docs/backup-restore.md`
 
-### 시스템 통계 (`/system`)
+#### 시스템 통계 (`/system`)
 
 - CPU 코어 수, 로드 평균, 아키텍처, OS 버전
 - 시스템 메모리 및 JVM 힙 사용량 (진행 바)
@@ -354,9 +247,7 @@ POST /api/metrics/ingest?service={서비스명}&status={HTTP_STATUS}&latency={ms
 - minico 자체 재시작 버튼 (사이드바 + `/api/system/restart`)
 - minico 운영 재배포 (`/api/system/redeploy`): `git pull --ff-only` → `npm ci` → Vite 빌드 → staging 디렉터리에 `bootJar` 빌드 → JAR 검증·백업·원자적 교체 → LaunchAgent 재시작
 
----
-
-## 프로세스 관리 (macOS)
+### 프로세스 관리 (macOS)
 
 서비스마다 실행 방식(`managed_services.process_manager`)이 있다. 자세한 내용과 전환 절차는 `docs/service-jobs.md` 참고.
 
@@ -378,7 +269,7 @@ POST /api/metrics/ingest?service={서비스명}&status={HTTP_STATUS}&latency={ms
 - 전환은 `ServiceSwitch`가 처리한다. 실패하면 이전 방식으로 돌아가고, 중단되면 다음 시작 때 마무리한다
 - launchd 테스트는 고유한 라벨 접두사와 임시 디렉터리만 사용한다 (`LaunchdFixture`). 실제 서비스의 라벨·포트를 쓰지 않는다
 
-## 데이터베이스
+### 데이터베이스
 
 SQLite WAL 모드, 외래 키 활성화, synchronous=NORMAL. 별도 DB 서버 불필요.
 
@@ -389,7 +280,7 @@ SQLite WAL 모드, 외래 키 활성화, synchronous=NORMAL. 별도 DB 서버 �
 | `request_metrics` | 1분 버킷 요청 메트릭 |
 | `backup_problems` | 알림을 보낸 뒤 아직 복구되지 않은 백업 |
 
-## 보안 고려사항
+### 보안 고려사항
 
 - 루프백과 Tailscale 연결만 허용한다. 그 외(LAN 포함)는 accept 직후 소켓을 닫는다 (`PeerGuard`). 실제 소켓 주소만 사용하고 `X-Forwarded-For` 등은 신뢰하지 않는다
 - nginx, cloudflared, `tailscale serve`를 minico 포트로 연결하지 않는다 (루프백으로 보여 주소 제한을 우회한다)
@@ -401,3 +292,98 @@ SQLite WAL 모드, 외래 키 활성화, synchronous=NORMAL. 별도 DB 서버 �
 - `whitelisted=false` 서비스는 UI에서 배포 버튼 비활성화
 - `service-whitelist-enabled=false`로 전체 화이트리스트 검사 비활성화 가능
 - 세션 쿠키에 `Secure`가 없는 것은 의도적이다 (Tailscale 위 평문 HTTP 사용)
+
+## Commands
+
+### 빌드 & 실행
+
+```bash
+# 백엔드 빌드 및 실행
+./gradlew bootRun                  # http://localhost:9090
+
+# 프론트엔드 개발 서버 (별도 터미널)
+cd frontend && npm install && npm run dev   # http://localhost:5173 → :9090 프록시
+
+# 배포 JAR 빌드
+./gradlew build                    # build/libs/ 에 JAR 생성
+cd frontend && npm run build       # src/main/resources/static/ 에 번들 출력
+```
+
+### 커밋 전 검사
+
+- 백엔드: `./gradlew build` (컴파일, 전체 테스트, ktlint 검사). ktlint만 볼 때는 `./gradlew ktlintCheck`, 자동 수정은 `./gradlew ktlintFormat`이며 수정 후 diff를 다시 확인한다. launchd 통합 테스트가 있어 macOS에서 10분 안팎 걸리며, 시간에 민감하므로 다른 무거운 작업과 함께 실행하지 않는다.
+- 프론트엔드: `cd frontend && npm ci && npm run build` (타입 검사와 번들 빌드). 별도 lint와 테스트 명령은 없다.
+
+## Repository-specific rules
+
+### 새 서비스 추가 방법
+
+서비스를 추가할 때는 아래 항목을 모두 검토하고, `AI-INSTRUCTIONS.md`의 '관리 중인 서비스' 섹션에 동일한 형식으로 문서를 추가한다.
+
+#### 1. 대시보드에서 서비스 등록
+
+`/services` 페이지 → "서비스 추가" 버튼에서 아래 필드를 입력한다.
+
+| 필드 | 설명 |
+|---|---|
+| `name` | 영문 slug (API 경로, 로그 디렉토리명으로 사용됨) |
+| `displayName` | UI에 표시할 이름 |
+| `port` | 서비스 리스닝 포트 (중지 후 포트가 비었는지, 다른 프로세스가 쓰는지 확인에 사용) |
+| `workingDir` | 서비스 작업 디렉토리 절대 경로 |
+| `startCommand` | 실행 명령어 (`{jar_path}` 변수 사용 가능) |
+| `buildTool` | `GRADLE`(기본) 또는 `NPM` — 배포 시 빌드 파이프라인 분기 (아래 참고) |
+| `jarPath` | JAR 파일 경로 (Spring Boot 서비스의 경우) |
+| `gitRepo` | Git 저장소 URL (배포 시 git pull 대상) |
+| `branch` | 배포 브랜치 (기본 main) |
+| `healthCheckUrl` | HTTP 헬스체크 URL (없으면 PID 기반 체크) |
+| `envFile` | `.env` 파일 경로 (KEY=VALUE 형식, 선택) |
+| `enabled` | true면 minico 시작 시(독립 실행이면 로그인 시에도) 서비스 자동 시작, UI에서 중지한 서비스는 제외. false면 헬스체크 스킵 및 시작 차단 |
+| `whitelisted` | false면 배포 버튼 비활성화 |
+
+#### 2. nginx 로그 통합 (해당하는 경우)
+
+nginx가 해당 서비스의 트래픽을 프록시하고 메트릭을 수집하려면 `application-prod.yml`에 추가한다:
+
+```yaml
+minico:
+  nginx-logs:
+    {서비스명}: /opt/homebrew/var/log/nginx/{서비스명}.access.log
+```
+
+nginx 설정에서 log_format을 아래와 같이 지정해야 파싱이 동작한다:
+
+```nginx
+log_format metrics '$time_iso8601|$server_name|$status|$request_time|$body_bytes_sent|$request_method|$uri|$query_string|$http_user_agent';
+access_log /opt/homebrew/var/log/nginx/{서비스명}.access.log metrics;
+```
+
+#### 3. 메트릭 수동 인제스트 (nginx 없는 경우)
+
+서비스 자체에서 아래 엔드포인트를 호출하면 메트릭이 수집된다:
+
+```
+POST /api/metrics/ingest?service={서비스명}&status={HTTP_STATUS}&latency={ms}
+```
+
+로그인 세션이 필요하며 봇 토큰으로는 호출할 수 없다.
+
+#### 4. 이 문서 업데이트
+
+`관리 중인 서비스` 섹션에 아래 템플릿을 복사해서 추가한다:
+
+```markdown
+#### {서비스명}
+
+{서비스 설명}
+
+| 항목 | 내용 |
+|---|---|
+| 런타임 | JVM / Node / Python 등 |
+| 포트 | {포트} |
+| Git 저장소 | {URL} |
+| 브랜치 | main |
+| 헬스체크 | HTTP / PID |
+
+**nginx 로그 통합** (해당하는 경우)
+...
+```
