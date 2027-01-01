@@ -65,6 +65,7 @@ minico:
   health-check:
     interval-seconds: 60
     confirm-after: 30s
+    public-confirm-after: 180s  # the same for public-urls
     public-urls: {}         # service name to verified HTTPS health URL
   slack:
     enabled: true
@@ -209,8 +210,11 @@ Routes ending in `/health` require HTTP 200 and JSON status UP. Redirects fail.
 The dashboard reads `GET /api/services/monitoring`. Each endpoint has independent
 SQLite state. Services are probed every 60 seconds, counted from the end of the previous
 sweep, so slow sweeps never overlap. The first failure triggers a retry after 30 seconds
-(`confirm-after`), so an outage is reported within about 95 seconds. A confirmed
-outage and its recovery each trigger one notification attempt. Stopped services are
+(`confirm-after`), so an outage is reported within about 95 seconds. Public URLs
+(`public-urls`) alert only after failing for 180 seconds without a success in between
+(`public-confirm-after`), because they also fail whenever this Mac briefly loses its own
+connection; a shorter drop only leaves log lines. A confirmed outage and its recovery
+each trigger one notification attempt. Stopped services are
 not probed, and failures during a release or within two minutes of a deliberate start do not
 count. Duration starts at the first failure. The log gets a line per change, not per probe.
 

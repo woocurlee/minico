@@ -45,6 +45,9 @@ class MinicoProperties {
 
         /** A failure alerts only if the endpoint still fails this much later. */
         var confirmAfter: Duration = Duration.ofSeconds(30)
+
+        /** The same for public URLs, which also fail whenever this Mac briefly loses its own connection. */
+        var publicConfirmAfter: Duration = Duration.ofSeconds(180)
         var publicUrls: Map<String, String> = emptyMap()
     }
 
