@@ -100,10 +100,11 @@ class HealthCheckService(
         val now = System.currentTimeMillis()
         // Failing is expected during a deliberate restart, so the clock towards an alert starts after it.
         val quiet = old?.state != "DOWN" && services?.isQuiet(svc.id) == true
+        val confirmAfter = if (scope == "Public") publicConfirmAfter else localConfirmAfter
         // An unconfirmed failure that nobody followed up, because minico or the Mac was off, is no evidence today.
         val stale =
             old?.state == "PENDING" &&
-                now - old.checkedAt > 2 * maxOf(props.healthCheck.intervalSeconds * 1000, confirmAfter)
+                now - old.checkedAt > 2 * maxOf(props.healthCheck.intervalSeconds * 1000, localConfirmAfter)
         val since = old?.failedAt?.takeUnless { quiet || stale } ?: now
         val state =
             when {
@@ -180,7 +181,9 @@ class HealthCheckService(
             json.writeValueAsString(result),
         )
 
-    private val confirmAfter get() = props.healthCheck.confirmAfter.toMillis()
+    private val localConfirmAfter get() = props.healthCheck.confirmAfter.toMillis()
+
+    private val publicConfirmAfter get() = props.healthCheck.publicConfirmAfter.toMillis()
 
     fun isHealthy(svc: ManagedService) = probe(svc).first == ServiceStatus.RUNNING
 

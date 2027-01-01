@@ -18,6 +18,10 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.springframework.boot.context.properties.bind.Binder
+import org.springframework.boot.context.properties.source.ConfigurationPropertySource
+import org.springframework.boot.context.properties.source.MapConfigurationPropertySource
+import org.springframework.boot.env.YamlPropertySourceLoader
 import org.springframework.core.io.ClassPathResource
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.jdbc.datasource.SingleConnectionDataSource
@@ -25,12 +29,16 @@ import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler
 
 class MonitoringTest {
-    /** One local endpoint with an adjustable status code, without Slack or email. */
-    private fun withMonitor(block: (HealthCheckService, AtomicInteger, List<String>, JdbcTemplate) -> Unit) {
+    /** A local endpoint and optionally a public one, with adjustable status codes, without Slack or email. */
+    private fun withMonitor(
+        publicCode: AtomicInteger? = null,
+        block: (HealthCheckService, AtomicInteger, List<String>, JdbcTemplate) -> Unit,
+    ) {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         val code = AtomicInteger(503)
         server.createContext("/") {
-            it.sendResponseHeaders(code.get(), -1)
+            val status = if (it.requestURI.path == "/public") publicCode!! else code
+            it.sendResponseHeaders(status.get(), -1)
             it.close()
         }
         val timer = ThreadPoolTaskScheduler().apply { initialize() }
@@ -44,7 +52,13 @@ class MonitoringTest {
                 VALUES('demo','Demo','.','unused',?)""",
                 "http://127.0.0.1:${server.address.port}/",
             )
-            val config = MinicoProperties().apply { healthCheck.confirmAfter = Duration.ofMillis(500) }
+            val config =
+                MinicoProperties().apply {
+                    healthCheck.confirmAfter = Duration.ofMillis(500)
+                    if (publicCode != null) {
+                        healthCheck.publicUrls = mapOf("demo" to "http://127.0.0.1:${server.address.port}/public")
+                    }
+                }
             val mapper = jacksonObjectMapper()
             val messages = CopyOnWriteArrayList<String>()
             val alerts =
@@ -67,6 +81,22 @@ class MonitoringTest {
     }
 
     private fun HealthCheckService.state() = results().single().state
+
+    private fun HealthCheckService.state(scope: String) = results().single { it.scope == scope }.state
+
+    /** Makes the recorded public failure look older, instead of waiting for minutes. */
+    private fun JdbcTemplate.agePublicFailure(
+        failedSecondsAgo: Long,
+        checkedSecondsAgo: Long = 60,
+    ) {
+        val now = System.currentTimeMillis()
+        update(
+            """UPDATE health_results SET result=json_set(result, '$.failedAt', ?, '$.checkedAt', ?)
+            WHERE scope='Public'""",
+            now - failedSecondsAgo * 1000,
+            now - checkedSecondsAgo * 1000,
+        )
+    }
 
     private fun await(condition: () -> Boolean) {
         val deadline = System.nanoTime() + 5_000_000_000
@@ -107,6 +137,77 @@ class MonitoringTest {
             assertEquals("PENDING", monitor.state())
             assertEquals(2, messages.size)
         }
+
+    @Test
+    fun aShortPublicDropIsSilent() {
+        val public = AtomicInteger(503)
+        withMonitor(public) { monitor, code, messages, jdbc ->
+            code.set(200)
+            monitor.checkAll()
+            jdbc.agePublicFailure(170)
+            monitor.checkAll()
+            assertEquals("PENDING", monitor.state("Public"))
+            public.set(200)
+            monitor.checkAll()
+            assertEquals("UP", monitor.state("Public"))
+
+            // The next drop starts counting from zero.
+            public.set(503)
+            monitor.checkAll()
+            assertEquals("PENDING", monitor.state("Public"))
+
+            // So does a failure after a gap in the checks, such as the Mac sleeping.
+            jdbc.agePublicFailure(200, checkedSecondsAgo = 130)
+            monitor.checkAll()
+            assertEquals("PENDING", monitor.state("Public"))
+            assertEquals("UP", monitor.state("Local"))
+            assertTrue(messages.isEmpty(), messages.toString())
+        }
+    }
+
+    @Test
+    fun aLongPublicOutageAlertsOnceAndRecoversOnce() {
+        val public = AtomicInteger(503)
+        withMonitor(public) { monitor, code, messages, jdbc ->
+            code.set(200)
+            monitor.checkAll()
+            jdbc.agePublicFailure(180)
+            repeat(3) { monitor.checkAll() }
+            assertEquals("DOWN", monitor.state("Public"))
+            assertTrue("[Public] DOWN — HTTP 503" in messages.single(), messages.single())
+            public.set(200)
+            repeat(3) { monitor.checkAll() }
+            assertEquals(2, messages.size)
+            assertTrue("[Public] RECOVERED" in messages.last(), messages.last())
+        }
+    }
+
+    @Test
+    fun aLocalOutageDoesNotWaitForThePublicThreshold() =
+        withMonitor(AtomicInteger(503)) { monitor, _, messages, _ ->
+            monitor.checkAll()
+            await { messages.size == 1 }
+            assertTrue("[Local] DOWN" in messages.single(), messages.single())
+            assertEquals("DOWN", monitor.state("Local"))
+            assertEquals("PENDING", monitor.state("Public"))
+        }
+
+    @Test
+    fun confirmationTimesComeFromTheConfiguration() {
+        val sources = YamlPropertySourceLoader().load("application", ClassPathResource("application.yml"))
+
+        fun bind(vararg overrides: Pair<String, String>) =
+            Binder(
+                listOf(MapConfigurationPropertySource(mapOf(*overrides))) +
+                    ConfigurationPropertySource.from(sources.first())!!,
+            ).bind("minico.health-check", MinicoProperties.HealthCheckProps::class.java).get()
+
+        assertEquals(Duration.ofSeconds(30), bind().confirmAfter)
+        assertEquals(Duration.ofSeconds(180), bind().publicConfirmAfter)
+        val changed = bind("minico.health-check.public-confirm-after" to "5m")
+        assertEquals(Duration.ofMinutes(5), changed.publicConfirmAfter)
+        assertEquals(Duration.ofSeconds(30), changed.confirmAfter)
+    }
 
     @Test
     fun anOutageReportedByAReleaseIsNotReportedAgain() =
@@ -158,6 +259,7 @@ class MonitoringTest {
             val config =
                 MinicoProperties().apply {
                     healthCheck.publicUrls = mapOf("demo" to "$base/public/health")
+                    healthCheck.publicConfirmAfter = Duration.ofSeconds(3)
                     slack.enabled = true
                     slack.webhookUrl = "$base/hook"
                 }
@@ -175,7 +277,7 @@ class MonitoringTest {
             assertEquals("UP", monitor.results().single { it.scope == "Local" }.state)
             assertEquals("PENDING", monitor.results().single { it.scope == "Public" }.state)
             assertTrue(messages.isEmpty())
-            assertTrue(messages.poll(40, TimeUnit.SECONDS)?.contains("Public] DOWN") == true)
+            assertTrue(messages.poll(10, TimeUnit.SECONDS)?.contains("Public] DOWN") == true)
             monitor.checkAll()
             code.set(200)
             monitor.checkAll()

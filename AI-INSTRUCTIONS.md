@@ -113,6 +113,7 @@ minico:
   health-check:
     interval-seconds: 60                  # 헬스체크 주기 (이전 점검이 끝난 뒤부터)
     confirm-after: 30s                    # 실패가 이 시간 뒤에도 계속되면 알림
+    public-confirm-after: 180s            # 공개 주소(public-urls)는 연속 실패가 이만큼 이어져야 알림
   deployment:
     health-timeout: 2m                    # 새 버전(및 복원한 버전)이 헬스체크를 통과해야 하는 시간
     min-uptime: 10s                       # 헬스체크 URL이 없는 서비스의 성공 기준
@@ -216,6 +217,7 @@ $time_iso8601|$server_name|$status|$request_time|$body_bytes_sent|$request_metho
 - HTTP 헬스체크 URL이 있으면 GET 요청 후 2xx 확인 (`/health`로 끝나면 200과 `status: UP`)
 - URL이 없으면 PID 생존 여부(`ProcessHandle.isAlive`) 확인
 - 첫 실패 30초 뒤에 다시 확인해 계속 실패할 때만 알린다 (감지까지 최대 약 95초)
+- 공개 주소(`public-urls`) 점검은 연속 실패가 `public-confirm-after`(기본 180초) 이어질 때만 알린다. 그 전에 회복하면 로그만 남긴다
 - 중지한 서비스는 검사하지 않고, 배포·전환 중과 시작 후 2분 동안의 실패는 알리지 않는다
 - RUNNING → 비정상 전환 및 복구 시 Slack 웹훅·이메일 알림 (각각 설정 시, 채널별 독립 전송)
 
